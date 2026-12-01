@@ -1,5 +1,8 @@
 [gd_scene format=3 uid="uid://6yha0m4x48w2"]
 
+[ext_resource type="PackedScene" uid="uid://dncle6321y5v7" path="res://scenes/player.tscn" id="1_kyfjp"]
+[ext_resource type="PackedScene" uid="uid://ddwyy8nx064hn" path="res://scenes/car.tscn" id="2_amxg5"]
+
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_vcg8s"]
 sky_horizon_color = Color(0.66224277, 0.6717428, 0.6867428, 1)
 ground_horizon_color = Color(0.66224277, 0.6717428, 0.6867428, 1)
@@ -24,9 +27,15 @@ shadow_enabled = true
 [node name="Suelo" type="CSGBox3D" parent="." unique_id=2036901234]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 use_collision = true
-size = Vector3(60, 1, 60)
+size = Vector3(240, 1, 240)
 
 [node name="EdificioPrueba" type="CSGBox3D" parent="." unique_id=1482301513]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 5, -10)
 use_collision = true
 size = Vector3(8, 10, 8)
+
+[node name="Player" parent="." unique_id=1694813994 instance=ExtResource("1_kyfjp")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0)
+
+[node name="car" parent="." unique_id=997871540 instance=ExtResource("2_amxg5")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0.5, -4)

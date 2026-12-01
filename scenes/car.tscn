@@ -1,0 +1,110 @@
+[gd_scene format=3 uid="uid://ddwyy8nx064hn"]
+
+[ext_resource type="Script" uid="uid://cedn03qmhhrcv" path="res://scripts/car.gd" id="1_c35m8"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_tghyv"]
+size = Vector3(1.9, 0.8, 4.2)
+
+[sub_resource type="BoxMesh" id="BoxMesh_tghyv"]
+size = Vector3(1.9, 0.8, 4.2)
+
+[sub_resource type="BoxMesh" id="BoxMesh_b0jew"]
+size = Vector3(1.6, 0.5, 2)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_tghyv"]
+top_radius = 0.35
+bottom_radius = 0.35
+height = 0.25
+
+[sub_resource type="SphereShape3D" id="SphereShape3D_tghyv"]
+radius = 0.2
+
+[node name="car" type="VehicleBody3D" unique_id=997871540]
+mass = 1200.0
+center_of_mass_mode = 1
+center_of_mass = Vector3(0, -0.25, 0)
+script = ExtResource("1_c35m8")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1328771286]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.65, 0)
+shape = SubResource("BoxShape3D_tghyv")
+
+[node name="visual" type="Node3D" parent="." unique_id=574299116]
+
+[node name="Carroceria" type="MeshInstance3D" parent="visual" unique_id=1056564867]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.55, 0)
+mesh = SubResource("BoxMesh_tghyv")
+
+[node name="Cabina" type="MeshInstance3D" parent="visual" unique_id=164549775]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, -0.2)
+mesh = SubResource("BoxMesh_b0jew")
+
+[node name="WheelFL" type="VehicleWheel3D" parent="." unique_id=4644029]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.95, 0.4, 1.3)
+use_as_traction = true
+use_as_steering = true
+wheel_radius = 0.35
+wheel_friction_slip = 2.5
+suspension_stiffness = 40.0
+suspension_max_force = 25000.0
+damping_compression = 1.9
+damping_relaxation = 2.0
+
+[node name="Llanta" type="MeshInstance3D" parent="WheelFL" unique_id=1423687580]
+transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("CylinderMesh_tghyv")
+
+[node name="WheelFR" type="VehicleWheel3D" parent="." unique_id=1217298367]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.95, 0.4, 1.3)
+use_as_traction = true
+use_as_steering = true
+wheel_radius = 0.35
+wheel_friction_slip = 2.5
+suspension_stiffness = 40.0
+suspension_max_force = 25000.0
+damping_compression = 1.9
+damping_relaxation = 2.0
+
+[node name="Llanta" type="MeshInstance3D" parent="WheelFR" unique_id=2094875664]
+transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("CylinderMesh_tghyv")
+
+[node name="WheelBL" type="VehicleWheel3D" parent="." unique_id=1125191654]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.95, 0.4, -1.3)
+use_as_traction = true
+wheel_radius = 0.35
+wheel_friction_slip = 2.2
+suspension_stiffness = 40.0
+suspension_max_force = 25000.0
+damping_compression = 1.9
+damping_relaxation = 2.0
+
+[node name="Llanta" type="MeshInstance3D" parent="WheelBL" unique_id=500774876]
+transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("CylinderMesh_tghyv")
+
+[node name="WheelBR" type="VehicleWheel3D" parent="." unique_id=985068628]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.95, 0.4, -1.3)
+use_as_traction = true
+wheel_radius = 0.35
+wheel_friction_slip = 2.2
+suspension_stiffness = 40.0
+suspension_max_force = 25000.0
+damping_compression = 1.9
+damping_relaxation = 2.0
+
+[node name="Llanta" type="MeshInstance3D" parent="WheelBR" unique_id=1556902491]
+transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("CylinderMesh_tghyv")
+
+[node name="CameraPivot" type="Node3D" parent="." unique_id=462514786]
+transform = Transform3D(-1, 1.8176218e-08, -8.551238e-08, 0, 0.9781476, 0.2079117, 8.742278e-08, 0.2079117, -0.9781476, 0, 1.6, 0)
+
+[node name="SpringArm3D" type="SpringArm3D" parent="CameraPivot" unique_id=1139476412]
+shape = SubResource("SphereShape3D_tghyv")
+spring_length = 5.5
+
+[node name="Camera3D" type="Camera3D" parent="CameraPivot/SpringArm3D" unique_id=778792361]
+
+[node name="ExitPoint" type="Marker3D" parent="." unique_id=297958417]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.6, 0.2, 0.2)
