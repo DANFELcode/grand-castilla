@@ -5,7 +5,8 @@ extends VehicleBody3D
 @export var max_speed_kmh := 110.0
 @export var max_reverse_kmh := 35.0
 @export var service_brake := 90.0
-@export var handbrake_force := 150.0
+@export var handbrake_force := 260.0
+@export var handbrake_slip := 1.15
 @export var parking_brake := 45.0
 @export var low_speed_steer := 0.48
 @export var high_speed_steer := 0.22
@@ -80,15 +81,15 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if driver == null:
 		engine_force = 0.0
-		steering = move_toward(steering, 0.0, steer_speed * delta)
+		steering = move_toward(steering, 0.0, steer_speed * 2.0 * delta)
 		brake = parking_brake
 		return
 
 	if exit_cooldown > 0.0:
 		exit_cooldown -= delta
 
-	# Mantiene al jugador viajando junto al carro mientras esta oculto adentro.
-	driver.global_position = global_position
+	# Se guarda arriba del chasis para nunca traslapar con el cuerpo fisico del vehiculo.
+	driver.global_position = global_position + Vector3(0.0, 2.5, 0.0)
 
 	var forward_speed := linear_velocity.dot(global_basis.z)
 	var speed_kmh := absf(forward_speed) * 3.6
@@ -96,7 +97,8 @@ func _physics_process(delta: float) -> void:
 
 	var steer_limit := lerpf(low_speed_steer, high_speed_steer, speed_ratio)
 	var steer_input := Input.get_axis("move_right", "move_left")
-	steering = move_toward(steering, steer_input * steer_limit, steer_speed * delta)
+	var current_steer_rate := steer_speed * 2.0 if is_zero_approx(steer_input) else steer_speed
+	steering = move_toward(steering, steer_input * steer_limit, current_steer_rate * delta)
 
 	var throttle := Input.get_action_strength("move_forward")
 	var reverse_in := Input.get_action_strength("move_backward")
@@ -116,17 +118,21 @@ func _physics_process(delta: float) -> void:
 			engine_force = -reverse_force * reverse_in
 
 	if Input.is_action_pressed("handbrake"):
-		wheel_bl.brake = handbrake_force
-		wheel_br.brake = handbrake_force
-		wheel_bl.wheel_friction_slip = 1.05
-		wheel_br.wheel_friction_slip = 1.05
-	else:
-		wheel_bl.wheel_friction_slip = base_rear_slip
-		wheel_br.wheel_friction_slip = base_rear_slip
+		if throttle > 0.0:
+			engine_force *= 0.45
+			wheel_bl.brake = handbrake_force * 0.2
+			wheel_br.brake = handbrake_force * 0.2
+		else:
+			engine_force = 0.0
+			wheel_bl.brake = handbrake_force
+			wheel_br.brake = handbrake_force
+		wheel_bl.wheel_friction_slip = handbrake_slip
+		wheel_br.wheel_friction_slip = handbrake_slip
 
 
 func enter_vehicle(new_driver: Node3D) -> void:
 	driver = new_driver
+	add_collision_exception_with(new_driver)
 	exit_cooldown = 0.25
 	mouse_idle_time = 2.0
 	brake = 0.0
@@ -143,10 +149,16 @@ func exit_vehicle() -> void:
 	wheel_br.wheel_friction_slip = base_rear_slip
 	brake = parking_brake
 
-	var spawn_pos := _get_safe_exit_position()
+	var spawn_pos := _get_safe_exit_position() + Vector3(0.0, 0.15, 0.0)
 	var forward_flat := Vector3(global_basis.z.x, 0.0, global_basis.z.z).normalized()
 	var face_yaw := atan2(-forward_flat.x, -forward_flat.z)
 	old_driver.on_exit_vehicle(spawn_pos, face_yaw)
+
+	get_tree().create_timer(0.35).timeout.connect(
+		func() -> void:
+			if is_instance_valid(old_driver) and driver != old_driver:
+				remove_collision_exception_with(old_driver)
+	)
 
 
 func get_speed_kmh() -> float:

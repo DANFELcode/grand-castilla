@@ -1,0 +1,22 @@
+[gd_scene format=3 uid="uid://dkiye44a3huhq"]
+
+[ext_resource type="Script" uid="uid://cieuhw1e8nt3f" path="res://scripts/target_dummy.gd" id="1_y5ib8"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_tghyv"]
+radius = 0.35
+height = 1.8
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_tghyv"]
+radius = 0.35
+height = 1.8
+
+[node name="TargetDummy" type="StaticBody3D" unique_id=524515325]
+script = ExtResource("1_y5ib8")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=191408166]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+shape = SubResource("CapsuleShape3D_tghyv")
+
+[node name="Cuerpo" type="MeshInstance3D" parent="." unique_id=244441152]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+mesh = SubResource("CapsuleMesh_tghyv")

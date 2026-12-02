@@ -21,19 +21,40 @@ extends CharacterBody3D
 @export var aim_pivot_y := 1.65
 @export var aim_zoom_speed := 12.0
 
+@export var max_health := 100.0
+@export var weapon_damage := 25.0
+@export var weapon_range := 120.0
+@export var fire_rate := 0.18
+@export var mag_size := 12
+@export var reload_time := 1.2
+
 @onready var collision_shape: CollisionShape3D = $CollisionShape3D
 @onready var visual: Node3D = $Visual
+@onready var arma: MeshInstance3D = $Visual/Arma
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var spring_arm: SpringArm3D = $CameraPivot/SpringArm3D
 @onready var camera: Camera3D = $CameraPivot/SpringArm3D/Camera3D
+@onready var crosshair: ColorRect = $AimUI/Crosshair
+
+var health := 100.0
+var current_ammo := 12
+var reserve_ammo := 48
+var fire_cooldown := 0.0
+var reload_timer := 0.0
+var is_reloading := false
+var hitmarker_timer := 0.0
 
 var in_vehicle := false
+var current_vehicle = null
 
 
 func _ready() -> void:
-	# Evita que el brazo de la camara colisione con la capsula del propio jugador.
+	health = max_health
+	current_ammo = mag_size
 	spring_arm.add_excluded_object(get_rid())
 	camera.make_current()
+	arma.visible = false
+	crosshair.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -52,6 +73,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 
+	if event.is_action_pressed("reload"):
+		_start_reload()
+
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var sens := mouse_sensitivity * 0.65 if Input.is_action_pressed("aim") else mouse_sensitivity
 		camera_pivot.rotation.y -= event.relative.x * sens
@@ -66,6 +90,8 @@ func _physics_process(delta: float) -> void:
 	if in_vehicle:
 		return
 
+	_update_combat_timers(delta)
+
 	if not is_on_floor():
 		var current_gravity := jump_gravity if velocity.y > 0.0 else fall_gravity
 		velocity.y -= current_gravity * delta
@@ -74,6 +100,16 @@ func _physics_process(delta: float) -> void:
 		velocity.y = jump_velocity
 
 	var is_aiming := Input.is_action_pressed("aim")
+	arma.visible = is_aiming
+	crosshair.visible = is_aiming
+
+	if is_aiming and Input.is_action_pressed("shoot"):
+		_try_shoot()
+
+	arma.position.z = lerpf(arma.position.z, -0.42, 16.0 * delta)
+	var target_gun_pitch := deg_to_rad(-35.0) if is_reloading else 0.0
+	arma.rotation.x = lerpf(arma.rotation.x, target_gun_pitch, 12.0 * delta)
+
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_backward")
 	# Solo se usa el giro horizontal (Y) de la camara para que mirar al suelo no frene el avance.
 	var direction := Vector3(input_dir.x, 0.0, input_dir.y).rotated(Vector3.UP, camera_pivot.rotation.y)
@@ -108,14 +144,95 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 
 
+func _update_combat_timers(delta: float) -> void:
+	if fire_cooldown > 0.0:
+		fire_cooldown -= delta
+
+	if hitmarker_timer > 0.0:
+		hitmarker_timer -= delta
+		crosshair.color = Color(1.0, 0.25, 0.25)
+	else:
+		crosshair.color = Color.WHITE
+
+	if is_reloading:
+		reload_timer -= delta
+		if reload_timer <= 0.0:
+			var needed := mag_size - current_ammo
+			var loaded := mini(needed, reserve_ammo)
+			current_ammo += loaded
+			reserve_ammo -= loaded
+			is_reloading = false
+
+
+func _start_reload() -> void:
+	if is_reloading or current_ammo >= mag_size or reserve_ammo <= 0:
+		return
+	is_reloading = true
+	reload_timer = reload_time
+
+
+func _try_shoot() -> void:
+	if is_reloading or fire_cooldown > 0.0:
+		return
+	if current_ammo <= 0:
+		_start_reload()
+		return
+
+	current_ammo -= 1
+	fire_cooldown = fire_rate
+	arma.position.z = -0.33
+	camera_pivot.rotation.x = clampf(camera_pivot.rotation.x + deg_to_rad(0.8), deg_to_rad(-65.0), deg_to_rad(45.0))
+
+	var origin := camera.global_position
+	var ray_dir := -camera.global_basis.z
+	var query := PhysicsRayQueryParameters3D.create(origin, origin + ray_dir * weapon_range)
+	query.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+
+	if not hit.is_empty():
+		var hit_pos: Vector3 = hit["position"]
+		var collider = hit["collider"]
+		_spawn_impact_marker(hit_pos)
+		if collider is RigidBody3D:
+			collider.apply_impulse(ray_dir * 45.0, hit_pos - collider.global_position)
+		if collider != null and collider.has_method("take_damage"):
+			collider.take_damage(weapon_damage)
+			hitmarker_timer = 0.12
+
+
+func _spawn_impact_marker(pos: Vector3) -> void:
+	var spark := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.05
+	sphere.height = 0.1
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1.0, 0.75, 0.2)
+	sphere.material = mat
+	spark.mesh = sphere
+	get_tree().current_scene.add_child(spark)
+	spark.global_position = pos
+	get_tree().create_timer(0.25).timeout.connect(spark.queue_free)
+
+
+func take_damage(amount: float) -> void:
+	health = maxf(0.0, health - amount)
+	if health <= 0.0:
+		health = max_health
+		global_position = Vector3(0.0, 0.5, 0.0)
+
+
 func on_enter_vehicle() -> void:
 	in_vehicle = true
 	velocity = Vector3.ZERO
+	arma.visible = false
+	crosshair.visible = false
 	visual.visible = false
 	collision_shape.set_deferred("disabled", true)
 
 
 func on_exit_vehicle(spawn_pos: Vector3, face_yaw: float) -> void:
+	current_vehicle = null
 	global_position = spawn_pos
 	velocity = Vector3.ZERO
 	visual.rotation.y = face_yaw
@@ -136,6 +253,7 @@ func _try_enter_nearest_vehicle() -> bool:
 				best_dist = dist
 				nearest = node
 	if nearest != null:
+		current_vehicle = nearest
 		nearest.enter_vehicle(self)
 		return true
 	return false

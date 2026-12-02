@@ -1,5 +1,7 @@
 [gd_scene format=3 uid="uid://bh5h5glhqiaxs"]
 
+[ext_resource type="Script" uid="uid://xw8a38dmdiwr" path="res://scripts/moto.gd" id="1_34ywx"]
+
 [sub_resource type="BoxShape3D" id="BoxShape3D_tghyv"]
 size = Vector3(0.65, 0.75, 2)
 
@@ -14,10 +16,14 @@ top_radius = 0.32
 bottom_radius = 0.32
 height = 0.14
 
+[sub_resource type="SphereShape3D" id="SphereShape3D_24h3x"]
+radius = 0.2
+
 [node name="Moto" type="VehicleBody3D" unique_id=755124586]
 mass = 260.0
 center_of_mass_mode = 1
 center_of_mass = Vector3(0, -0.35, 0)
+script = ExtResource("1_34ywx")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=941847695]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
@@ -40,3 +46,57 @@ mesh = SubResource("CylinderMesh_7r604")
 [node name="RuedaTrasera" type="MeshInstance3D" parent="Visual" unique_id=887345541]
 transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0.32, -0.72)
 mesh = SubResource("CylinderMesh_7r604")
+
+[node name="WheelFL" type="VehicleWheel3D" parent="." unique_id=1771348528]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.28, 0.38, 0.72)
+use_as_traction = true
+use_as_steering = true
+wheel_radius = 0.32
+wheel_friction_slip = 2.6
+suspension_stiffness = 45.0
+suspension_max_force = 8000.0
+damping_compression = 2.0
+damping_relaxation = 2.2
+
+[node name="WheelFR" type="VehicleWheel3D" parent="." unique_id=469327749]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.28, 0.38, 0.72)
+use_as_traction = true
+use_as_steering = true
+wheel_radius = 0.32
+wheel_friction_slip = 2.6
+suspension_stiffness = 45.0
+suspension_max_force = 8000.0
+damping_compression = 2.0
+damping_relaxation = 2.2
+
+[node name="WheelBL" type="VehicleWheel3D" parent="." unique_id=2061625510]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.28, 0.38, -0.72)
+use_as_traction = true
+wheel_radius = 0.32
+wheel_friction_slip = 2.3
+suspension_stiffness = 45.0
+suspension_max_force = 8000.0
+damping_compression = 2.0
+damping_relaxation = 2.2
+
+[node name="WheelBR" type="VehicleWheel3D" parent="." unique_id=1717881819]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.28, 0.38, -0.72)
+use_as_traction = true
+wheel_radius = 0.32
+wheel_friction_slip = 2.3
+suspension_stiffness = 45.0
+suspension_max_force = 8000.0
+damping_compression = 2.0
+damping_relaxation = 2.2
+
+[node name="CameraPivot" type="Node3D" parent="." unique_id=1522622781]
+transform = Transform3D(-1, 1.8176218e-08, -8.551238e-08, 0, 0.9781476, 0.2079117, 8.742278e-08, 0.2079117, -0.9781476, 0, 1.6, 0)
+
+[node name="SpringArm3D" type="SpringArm3D" parent="CameraPivot" unique_id=1478299108]
+shape = SubResource("SphereShape3D_24h3x")
+spring_length = 4.2
+
+[node name="Camera3D" type="Camera3D" parent="CameraPivot/SpringArm3D" unique_id=900331694]
+
+[node name="ExitPoint" type="Marker3D" parent="." unique_id=699661086]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0.2, 0.2)

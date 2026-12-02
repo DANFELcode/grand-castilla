@@ -2,6 +2,9 @@
 
 [ext_resource type="PackedScene" uid="uid://dncle6321y5v7" path="res://scenes/player.tscn" id="1_kyfjp"]
 [ext_resource type="PackedScene" uid="uid://ddwyy8nx064hn" path="res://scenes/car.tscn" id="2_amxg5"]
+[ext_resource type="PackedScene" uid="uid://bh5h5glhqiaxs" path="res://scenes/moto.tscn" id="3_3263u"]
+[ext_resource type="PackedScene" uid="uid://dkiye44a3huhq" path="res://scenes/target_dummy.tscn" id="4_umbte"]
+[ext_resource type="PackedScene" uid="uid://bktjac3tob8bp" path="res://scenes/hud.tscn" id="5_ynswa"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_vcg8s"]
 sky_horizon_color = Color(0.66224277, 0.6717428, 0.6867428, 1)
@@ -14,6 +17,9 @@ sky_material = SubResource("ProceduralSkyMaterial_vcg8s")
 background_mode = 2
 sky = SubResource("Sky_kyfjp")
 glow_enabled = true
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ahhtf"]
+albedo_color = Color(0.18039216, 0.1882353, 0.20784314, 1)
 
 [node name="TestWorld" type="Node3D" unique_id=1410046987]
 
@@ -28,6 +34,7 @@ shadow_enabled = true
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 use_collision = true
 size = Vector3(240, 1, 240)
+material = SubResource("StandardMaterial3D_ahhtf")
 
 [node name="EdificioPrueba" type="CSGBox3D" parent="." unique_id=1482301513]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 5, -10)
@@ -39,3 +46,14 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0)
 
 [node name="car" parent="." unique_id=997871540 instance=ExtResource("2_amxg5")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0.5, -4)
+
+[node name="Moto" parent="." unique_id=755124586 instance=ExtResource("3_3263u")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0.5, -4)
+
+[node name="TargetDummy" parent="." unique_id=524515325 instance=ExtResource("4_umbte")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -10)
+
+[node name="TargetDummy2" parent="." unique_id=1568790068 instance=ExtResource("4_umbte")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5, 0, -10)
+
+[node name="HUD" parent="." unique_id=1588260439 instance=ExtResource("5_ynswa")]
