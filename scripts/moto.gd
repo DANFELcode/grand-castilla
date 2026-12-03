@@ -10,8 +10,7 @@ const REAR_CONTACT := Vector3(0.0, 0.0, -0.72)
 @export var max_wheelie_degrees := 34.0
 @export var parked_lean_degrees := 6.0
 
-@onready var wheel_fl: VehicleWheel3D = $WheelFL
-@onready var wheel_fr: VehicleWheel3D = $WheelFR
+
 @onready var visual_root: Node3D = $Visual
 @onready var manubrio: MeshInstance3D = $Visual/Manubrio
 

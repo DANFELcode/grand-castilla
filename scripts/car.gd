@@ -8,11 +8,13 @@ extends VehicleBody3D
 @export var handbrake_force := 260.0
 @export var handbrake_slip := 1.15
 @export var parking_brake := 45.0
-@export var low_speed_steer := 0.48
-@export var high_speed_steer := 0.22
-@export var steer_speed := 6.0
+@export var low_speed_steer := 0.52
+@export var high_speed_steer := 0.28
+@export var steer_speed := 4.5
 @export var mouse_sensitivity := 0.0025
 
+@onready var wheel_fl: VehicleWheel3D = $WheelFL
+@onready var wheel_fr: VehicleWheel3D = $WheelFR
 @onready var wheel_bl: VehicleWheel3D = $WheelBL
 @onready var wheel_br: VehicleWheel3D = $WheelBR
 @onready var camera_pivot: Node3D = $CameraPivot
@@ -23,12 +25,20 @@ extends VehicleBody3D
 var driver = null
 var mouse_idle_time := 2.0
 var exit_cooldown := 0.0
-var base_rear_slip := 2.2
+var base_rear_slip := 3.3
 
 
 func _ready() -> void:
 	add_to_group("vehicles")
 	spring_arm.add_excluded_object(get_rid())
+	if is_zero_approx(angular_damp):
+		angular_damp = 0.8
+	# Mas agarre atras que adelante evita trompos involuntarios al doblar rapido.
+	if wheel_bl.wheel_friction_slip < wheel_fl.wheel_friction_slip:
+		wheel_fl.wheel_friction_slip = 4.2
+		wheel_fr.wheel_friction_slip = 4.2
+		wheel_bl.wheel_friction_slip = 4.8
+		wheel_br.wheel_friction_slip = 4.8
 	base_rear_slip = wheel_bl.wheel_friction_slip
 	brake = parking_brake
 	camera_pivot.top_level = true
@@ -72,7 +82,8 @@ func _process(delta: float) -> void:
 	if mouse_idle_time > 1.2 and speed_kmh > 3.0:
 		var forward_flat := Vector3(global_basis.z.x, 0.0, global_basis.z.z).normalized()
 		if forward_flat.length_squared() > 0.001:
-			var look_dir := -forward_flat if forward_speed < -1.5 else forward_flat
+			var reversing := forward_speed < -1.5 and Input.is_action_pressed("move_backward")
+			var look_dir := -forward_flat if reversing else forward_flat
 			var target_yaw := atan2(-look_dir.x, -look_dir.z)
 			camera_pivot.rotation.y = lerp_angle(camera_pivot.rotation.y, target_yaw, 4.5 * delta)
 			camera_pivot.rotation.x = lerpf(camera_pivot.rotation.x, deg_to_rad(-12.0), 3.0 * delta)
@@ -88,7 +99,6 @@ func _physics_process(delta: float) -> void:
 	if exit_cooldown > 0.0:
 		exit_cooldown -= delta
 
-	# Se guarda arriba del chasis para nunca traslapar con el cuerpo fisico del vehiculo.
 	driver.global_position = global_position + Vector3(0.0, 2.5, 0.0)
 
 	var forward_speed := linear_velocity.dot(global_basis.z)
@@ -97,7 +107,7 @@ func _physics_process(delta: float) -> void:
 
 	var steer_limit := lerpf(low_speed_steer, high_speed_steer, speed_ratio)
 	var steer_input := Input.get_axis("move_right", "move_left")
-	var current_steer_rate := steer_speed * 2.0 if is_zero_approx(steer_input) else steer_speed
+	var current_steer_rate := steer_speed * 2.2 if is_zero_approx(steer_input) else steer_speed
 	steering = move_toward(steering, steer_input * steer_limit, current_steer_rate * delta)
 
 	var throttle := Input.get_action_strength("move_forward")
@@ -128,6 +138,9 @@ func _physics_process(delta: float) -> void:
 			wheel_br.brake = handbrake_force
 		wheel_bl.wheel_friction_slip = handbrake_slip
 		wheel_br.wheel_friction_slip = handbrake_slip
+	else:
+		wheel_bl.wheel_friction_slip = base_rear_slip
+		wheel_br.wheel_friction_slip = base_rear_slip
 
 
 func enter_vehicle(new_driver: Node3D) -> void:
@@ -179,6 +192,5 @@ func _get_safe_exit_position() -> Vector3:
 	query.exclude = [get_rid()]
 	if get_world_3d().direct_space_state.intersect_ray(query).is_empty():
 		return left_target
-	# Si la puerta izquierda esta bloqueada por un muro, sale por la puerta derecha.
 	var right_local := Vector3(-exit_point.position.x, exit_point.position.y, exit_point.position.z)
 	return to_global(right_local)

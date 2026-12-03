@@ -1,0 +1,103 @@
+extends Node3D
+
+@export var start_hour := 17.15
+@export var day_length_seconds := 180.0
+@export var fast_forward_multiplier := 24.0
+
+@onready var world_env: WorldEnvironment = $WorldEnvironment
+@onready var sun_light: DirectionalLight3D = $DirectionalLight3D
+
+var time_of_day := 17.15
+var is_night := false
+var lamps_container: Node3D
+
+
+func _ready() -> void:
+	add_to_group("day_night")
+	time_of_day = start_hour
+	_spawn_street_lights()
+	_update_lighting()
+
+
+func _process(delta: float) -> void:
+	var speed_mult := fast_forward_multiplier if Input.is_physical_key_pressed(KEY_T) else 1.0
+	time_of_day = fmod(time_of_day + (24.0 / day_length_seconds) * speed_mult * delta, 24.0)
+	_update_lighting()
+
+
+func get_time_string() -> String:
+	var hours := int(floor(time_of_day)) % 24
+	var minutes := int(floor((time_of_day - floor(time_of_day)) * 60.0))
+	return "%02d:%02d" % [hours, minutes]
+
+
+func _update_lighting() -> void:
+	var angle := ((time_of_day - 6.0) / 24.0) * TAU
+	var elev := sin(angle)
+
+	sun_light.rotation = Vector3(-angle, deg_to_rad(-32.0), 0.0)
+
+	var day_factor := clampf((elev + 0.08) / 0.35, 0.0, 1.0)
+	var sunset_factor := clampf(1.0 - absf(elev - 0.05) / 0.25, 0.0, 1.0)
+
+	sun_light.visible = elev > -0.08
+	sun_light.light_energy = lerpf(0.0, 1.25, clampf(elev + 0.08, 0.0, 1.0))
+	sun_light.light_color = Color(1.0, 0.96, 0.90).lerp(Color(1.0, 0.52, 0.22), sunset_factor)
+
+	var env := world_env.environment
+	if env != null:
+		env.background_energy_multiplier = lerpf(0.07, 1.0, day_factor)
+		if env.sky != null and env.sky.sky_material is ProceduralSkyMaterial:
+			var sky_mat: ProceduralSkyMaterial = env.sky.sky_material
+			var day_horizon := Color(0.66, 0.70, 0.75)
+			var dusk_horizon := Color(0.95, 0.48, 0.24)
+			var night_horizon := Color(0.08, 0.11, 0.18)
+			var horizon := night_horizon.lerp(day_horizon, day_factor).lerp(dusk_horizon, sunset_factor * 0.85)
+			sky_mat.sky_horizon_color = horizon
+			sky_mat.ground_horizon_color = horizon
+
+	var should_light_poles := elev < 0.12
+	if should_light_poles != is_night:
+		is_night = should_light_poles
+		if lamps_container != null:
+			lamps_container.visible = is_night
+
+
+func _spawn_street_lights() -> void:
+	var poles_node := find_child("Postes_Alumbrado*", true, false)
+	if not (poles_node is MeshInstance3D) or poles_node.mesh == null:
+		return
+
+	lamps_container = Node3D.new()
+	lamps_container.name = "AlumbradoPublico"
+	add_child(lamps_container)
+
+	var faces: PackedVector3Array = poles_node.mesh.get_faces()
+	var positions: Array[Vector3] = []
+
+	for v in faces:
+		if v.y < 7.05:
+			continue
+		var world_p: Vector3 = poles_node.to_global(v)
+		var lamp_pos := Vector3(world_p.x, 6.75, world_p.z)
+		var duplicate_found := false
+		for existing in positions:
+			if existing.distance_squared_to(lamp_pos) < 324.0:
+				duplicate_found = true
+				break
+		if not duplicate_found:
+			positions.append(lamp_pos)
+
+	for pos in positions:
+		var omni := OmniLight3D.new()
+		omni.position = pos
+		omni.light_color = Color(1.0, 0.76, 0.42)
+		omni.light_energy = 2.2
+		omni.omni_range = 24.0
+		omni.omni_attenuation = 1.3
+		omni.distance_fade_enabled = true
+		omni.distance_fade_begin = 95.0
+		omni.distance_fade_length = 25.0
+		lamps_container.add_child(omni)
+
+	lamps_container.visible = false

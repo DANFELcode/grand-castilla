@@ -1,0 +1,43 @@
+[gd_scene format=3 uid="uid://c3kyw0g7ek27p"]
+
+[ext_resource type="Script" uid="uid://db37dehn1hhb1" path="res://scripts/day_night_cycle.gd" id="1_6gbgv"]
+[ext_resource type="PackedScene" uid="uid://b3e8opbo6j8aq" path="res://assets/models/castilla_barrio.glb" id="1_n67kt"]
+[ext_resource type="PackedScene" uid="uid://dncle6321y5v7" path="res://scenes/player.tscn" id="2_6gbgv"]
+[ext_resource type="PackedScene" uid="uid://ddwyy8nx064hn" path="res://scenes/car.tscn" id="3_elcj2"]
+[ext_resource type="PackedScene" uid="uid://bh5h5glhqiaxs" path="res://scenes/moto.tscn" id="4_jot8l"]
+[ext_resource type="PackedScene" uid="uid://bktjac3tob8bp" path="res://scenes/hud.tscn" id="5_o8sux"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_061ds"]
+sky_horizon_color = Color(0.66224277, 0.6717428, 0.6867428, 1)
+ground_horizon_color = Color(0.66224277, 0.6717428, 0.6867428, 1)
+
+[sub_resource type="Sky" id="Sky_xqf2f"]
+sky_material = SubResource("ProceduralSkyMaterial_061ds")
+
+[sub_resource type="Environment" id="Environment_gqfcw"]
+background_mode = 2
+sky = SubResource("Sky_xqf2f")
+glow_enabled = true
+
+[node name="CastillaWorld" type="Node3D" unique_id=1633498822]
+script = ExtResource("1_6gbgv")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=817183768]
+environment = SubResource("Environment_gqfcw")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=1863254610]
+transform = Transform3D(-0.8660254, -0.43301278, 0.25, 0, 0.49999997, 0.86602545, -0.50000006, 0.75, -0.43301266, 0, 0, 0)
+shadow_enabled = true
+
+[node name="castilla_barrio" parent="." unique_id=709956586 instance=ExtResource("1_n67kt")]
+
+[node name="Player" parent="." unique_id=1694813994 instance=ExtResource("2_6gbgv")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 125, 0.5, -59)
+
+[node name="car" parent="." unique_id=997871540 instance=ExtResource("3_elcj2")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 130, 0.6, -56)
+
+[node name="Moto" parent="." unique_id=755124586 instance=ExtResource("4_jot8l")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 120, 0.6, -62)
+
+[node name="HUD" parent="." unique_id=1588260439 instance=ExtResource("5_o8sux")]
