@@ -198,6 +198,10 @@ func _try_shoot() -> void:
 		if collider != null and collider.has_method("take_damage"):
 			collider.take_damage(weapon_damage)
 			hitmarker_timer = 0.12
+	for ped in get_tree().get_nodes_in_group("pedestrians"):
+		if ped is Node3D and ped.global_position.distance_to(global_position) < 35.0:
+			if ped.has_method("alert_danger"):
+				ped.alert_danger(global_position)
 
 
 func _spawn_impact_marker(pos: Vector3) -> void:

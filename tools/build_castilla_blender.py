@@ -520,26 +520,32 @@ def build() -> None:
                 add_box(bm_sitp, sx, sy, -0.10, 2.85, 0.42, 0.16)
                 add_box(bm_cai_white, sx, sy, 2.35, 2.80, 0.45, 0.18)
 
+    placed_poles: list[tuple[float, float]] = []
     for ax, ay, bx, by, hrw, hw, tags in road_segments:
-        if hw != "tertiary":
+        if hw not in ("tertiary", "residential"):
             continue
+        spacing = 28.0 if hw == "tertiary" else 36.0
         seg_len = math.hypot(bx - ax, by - ay)
-        if seg_len < 22.0:
+        if seg_len < 18.0:
             continue
         ux, uy = (bx - ax) / seg_len, (by - ay) / seg_len
         nx, ny = -uy, ux
-        steps = int(seg_len // 30.0) + 1
+        steps = int(seg_len // spacing) + 1
         for s in range(steps):
-            d = 8.0 + s * 30.0
+            d = 7.0 + s * spacing
             if d > seg_len - 4.0:
                 continue
             px = ax + ux * d + nx * (hrw + 0.9)
             py = ay + uy * d + ny * (hrw + 0.9)
-            if is_clear_of_roads(px, py, 0.4):
-                add_box(bm_poles, px, py, -0.10, 7.2, 0.22, 0.22)
-                arm_x = px - nx * 0.9
-                arm_y = py - ny * 0.9
-                add_box(bm_poles, arm_x, arm_y, 7.0, 7.22, 1.8, 0.18, angle=math.atan2(ny, nx))
+            if not is_clear_of_roads(px, py, 0.4) or in_any_exclusion(px, py):
+                continue
+            if any((px - ox) ** 2 + (py - oy) ** 2 < 484.0 for ox, oy in placed_poles):
+                continue
+            placed_poles.append((px, py))
+            add_box(bm_poles, px, py, -0.10, 7.2, 0.22, 0.22)
+            arm_x = px - nx * 0.9
+            arm_y = py - ny * 0.9
+            add_box(bm_poles, arm_x, arm_y, 7.0, 7.22, 1.8, 0.18, angle=math.atan2(ny, nx))
 
     for poly in park_polys:
         xs = [p[0] for p in poly]

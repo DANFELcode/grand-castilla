@@ -1,0 +1,132 @@
+extends CharacterBody3D
+
+enum State { WALKING, FLEEING, DEAD }
+
+const CLOTHES_COLORS: Array[Color] = [
+	Color(0.18, 0.28, 0.48),
+	Color(0.52, 0.16, 0.18),
+	Color(0.20, 0.36, 0.24),
+	Color(0.22, 0.22, 0.25),
+	Color(0.68, 0.52, 0.20),
+	Color(0.75, 0.75, 0.72),
+	Color(0.38, 0.26, 0.18),
+]
+
+@export var walk_speed := 1.6
+@export var flee_speed := 4.6
+@export var max_health := 100.0
+
+@onready var collision_shape: CollisionShape3D = $CollisionShape3D
+@onready var visual: Node3D = $Visual
+@onready var cuerpo: MeshInstance3D = $Visual/Cuerpo
+
+var state := State.WALKING
+var health := 100.0
+var move_dir := Vector3.FORWARD
+var wander_timer := 0.0
+var flee_timer := 0.0
+var flash_timer := 0.0
+var base_color := Color.WHITE
+var mat: StandardMaterial3D
+
+
+func _ready() -> void:
+	add_to_group("pedestrians")
+	health = max_health
+	base_color = CLOTHES_COLORS[randi() % CLOTHES_COLORS.size()]
+	mat = StandardMaterial3D.new()
+	mat.albedo_color = base_color
+	cuerpo.material_override = mat
+	_pick_random_direction()
+
+
+func _physics_process(delta: float) -> void:
+	if flash_timer > 0.0:
+		flash_timer -= delta
+		mat.albedo_color = Color(0.95, 0.2, 0.2)
+	elif state == State.DEAD:
+		mat.albedo_color = base_color * 0.45
+	else:
+		mat.albedo_color = base_color
+
+	if state == State.DEAD:
+		visual.rotation.x = lerpf(visual.rotation.x, deg_to_rad(-78.0), 8.0 * delta)
+		return
+
+	if not is_on_floor():
+		velocity += get_gravity() * delta
+
+	var speed := walk_speed
+	if state == State.FLEEING:
+		speed = flee_speed
+		flee_timer -= delta
+		if flee_timer <= 0.0:
+			state = State.WALKING
+			_pick_random_direction()
+	else:
+		wander_timer -= delta
+		if wander_timer <= 0.0:
+			_pick_random_direction()
+
+	velocity.x = move_toward(velocity.x, move_dir.x * speed, 10.0 * delta)
+	velocity.z = move_toward(velocity.z, move_dir.z * speed, 10.0 * delta)
+	move_and_slide()
+	_check_vehicle_impact()
+
+	if is_on_wall():
+		var wall_n := get_wall_normal()
+		var bounce := Vector3(wall_n.x, 0.0, wall_n.z).normalized()
+		if bounce.length_squared() > 0.01:
+			move_dir = bounce.rotated(Vector3.UP, randf_range(-0.6, 0.6)).normalized()
+			wander_timer = randf_range(3.0, 6.0)
+
+	if move_dir.length_squared() > 0.001:
+		var target_yaw := atan2(-move_dir.x, -move_dir.z)
+		visual.rotation.y = lerp_angle(visual.rotation.y, target_yaw, 8.0 * delta)
+
+
+func alert_danger(threat_pos: Vector3) -> void:
+	if state == State.DEAD:
+		return
+	var away := global_position - threat_pos
+	away.y = 0.0
+	if away.length_squared() > 0.01:
+		move_dir = away.normalized().rotated(Vector3.UP, randf_range(-0.35, 0.35))
+	else:
+		_pick_random_direction()
+	state = State.FLEEING
+	flee_timer = randf_range(8.0, 12.0)
+
+
+func take_damage(amount: float, attacker_pos: Vector3 = Vector3.ZERO) -> void:
+	if state == State.DEAD:
+		return
+	health -= amount
+	flash_timer = 0.14
+	if health <= 0.0:
+		state = State.DEAD
+		velocity = Vector3.ZERO
+		collision_shape.set_deferred("disabled", true)
+		get_tree().create_timer(15.0).timeout.connect(queue_free)
+	else:
+		alert_danger(attacker_pos)
+
+
+func _pick_random_direction() -> void:
+	var ang := randf() * TAU
+	move_dir = Vector3(cos(ang), 0.0, sin(ang))
+	wander_timer = randf_range(4.0, 9.0)
+
+func _check_vehicle_impact() -> void:
+	for node in get_tree().get_nodes_in_group("vehicles"):
+		if not (node is VehicleBody3D):
+			continue
+		var speed_kmh: float = node.linear_velocity.length() * 3.6
+		if speed_kmh < 6.0:
+			continue
+		var hit_radius := 2.45 if node.mass > 500.0 else 1.45
+		if global_position.distance_to(node.global_position) < hit_radius:
+			var dmg := 100.0 if speed_kmh >= 24.0 else 45.0
+			take_damage(dmg, node.global_position)
+			global_position += node.linear_velocity.normalized() * 0.65
+			return

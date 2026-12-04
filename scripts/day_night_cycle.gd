@@ -1,8 +1,8 @@
 extends Node3D
 
 @export var start_hour := 17.15
-@export var day_length_seconds := 180.0
-@export var fast_forward_multiplier := 24.0
+@export var day_length_seconds := 2880.0
+@export var fast_forward_multiplier := 300.0
 
 @onready var world_env: WorldEnvironment = $WorldEnvironment
 @onready var sun_light: DirectionalLight3D = $DirectionalLight3D
@@ -46,12 +46,16 @@ func _update_lighting() -> void:
 
 	var env := world_env.environment
 	if env != null:
-		env.background_energy_multiplier = lerpf(0.07, 1.0, day_factor)
+		env.background_energy_multiplier = lerpf(0.25, 1.0, day_factor)
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(0.42, 0.48, 0.65).lerp(Color(0.75, 0.78, 0.85), day_factor)
+		env.ambient_light_sky_contribution = lerpf(0.20, 0.85, day_factor)
+		env.ambient_light_energy = lerpf(0.90, 1.0, day_factor)
 		if env.sky != null and env.sky.sky_material is ProceduralSkyMaterial:
 			var sky_mat: ProceduralSkyMaterial = env.sky.sky_material
 			var day_horizon := Color(0.66, 0.70, 0.75)
 			var dusk_horizon := Color(0.95, 0.48, 0.24)
-			var night_horizon := Color(0.08, 0.11, 0.18)
+			var night_horizon := Color(0.18, 0.22, 0.34)
 			var horizon := night_horizon.lerp(day_horizon, day_factor).lerp(dusk_horizon, sunset_factor * 0.85)
 			sky_mat.sky_horizon_color = horizon
 			sky_mat.ground_horizon_color = horizon

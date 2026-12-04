@@ -26,6 +26,8 @@ var driver = null
 var mouse_idle_time := 2.0
 var exit_cooldown := 0.0
 var base_rear_slip := 3.3
+var headlights_root: Node3D
+var headlights_override := -1
 
 
 func _ready() -> void:
@@ -43,6 +45,7 @@ func _ready() -> void:
 	brake = parking_brake
 	camera_pivot.top_level = true
 	_sync_camera_behind_car()
+	_setup_headlights()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -60,6 +63,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		exit_vehicle()
 		return
 
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_H:
+		headlights_override = 0 if headlights_root.visible else 1
+		headlights_root.visible = headlights_override == 1
+
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		mouse_idle_time = 0.0
 		camera_pivot.rotation.y -= event.relative.x * mouse_sensitivity
@@ -73,6 +80,10 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if driver == null:
 		return
+
+	if headlights_override == -1 and headlights_root != null:
+		var dn := get_tree().get_first_node_in_group("day_night")
+		headlights_root.visible = dn != null and dn.is_night
 
 	camera_pivot.global_position = global_position + Vector3(0.0, 1.6, 0.0)
 
@@ -145,6 +156,7 @@ func _physics_process(delta: float) -> void:
 
 func enter_vehicle(new_driver: Node3D) -> void:
 	driver = new_driver
+	headlights_override = -1
 	add_collision_exception_with(new_driver)
 	exit_cooldown = 0.25
 	mouse_idle_time = 2.0
@@ -158,6 +170,8 @@ func exit_vehicle() -> void:
 	var old_driver = driver
 	driver = null
 	engine_force = 0.0
+	if headlights_root != null:
+		headlights_root.visible = false
 	wheel_bl.wheel_friction_slip = base_rear_slip
 	wheel_br.wheel_friction_slip = base_rear_slip
 	brake = parking_brake
@@ -176,6 +190,35 @@ func exit_vehicle() -> void:
 
 func get_speed_kmh() -> float:
 	return absf(linear_velocity.dot(global_basis.z)) * 3.6
+
+
+func _setup_headlights() -> void:
+	headlights_root = Node3D.new()
+	headlights_root.name = "Headlights"
+	var mount_parent: Node3D = self
+	if mass <= 500.0:
+		var vis := find_child("Visual", false, false)
+		if vis is Node3D:
+			mount_parent = vis
+	mount_parent.add_child(headlights_root)
+
+	var offsets: Array[Vector3] = []
+	if mass > 500.0:
+		offsets = [Vector3(-0.65, 0.65, 2.15), Vector3(0.65, 0.65, 2.15)]
+	else:
+		offsets = [Vector3(0.0, 0.85, 0.68)]
+
+	for offset in offsets:
+		var spot := SpotLight3D.new()
+		spot.position = offset
+		spot.rotation = Vector3(deg_to_rad(-6.0), PI, 0.0)
+		spot.light_color = Color(1.0, 0.96, 0.86)
+		spot.light_energy = 3.2
+		spot.spot_range = 38.0
+		spot.spot_angle = 32.0
+		headlights_root.add_child(spot)
+
+	headlights_root.visible = false
 
 
 func _sync_camera_behind_car() -> void:

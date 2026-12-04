@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Grand Castilla"
-run/main_scene="uid://6yha0m4x48w2"
+run/main_scene="uid://c3kyw0g7ek27p"
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.svg"
 
