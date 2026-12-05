@@ -1,5 +1,16 @@
 extends VehicleBody3D
 
+const PEDESTRIAN_SCENE: PackedScene = preload("res://scenes/pedestrian.tscn")
+const TRAFFIC_COLORS: Array[Color] = [
+	Color(0.95, 0.74, 0.08),
+	Color(0.95, 0.74, 0.08),
+	Color(0.86, 0.87, 0.89),
+	Color(0.45, 0.47, 0.50),
+	Color(0.16, 0.17, 0.19),
+	Color(0.58, 0.12, 0.14),
+	Color(0.14, 0.24, 0.44),
+]
+
 @export var max_engine_force := 3800.0
 @export var reverse_force := 2200.0
 @export var max_speed_kmh := 110.0
@@ -29,6 +40,16 @@ var base_rear_slip := 3.3
 var headlights_root: Node3D
 var headlights_override := -1
 
+var ai_active := false
+var is_traffic_vehicle := false
+var road_nodes: Array = []
+var road_neighbors: Array = []
+var prev_node_idx := -1
+var target_node_idx := -1
+var ai_cruise_kmh := 34.0
+var ai_stuck_timer := 0.0
+var ai_reverse_timer := 0.0
+
 
 func _ready() -> void:
 	add_to_group("vehicles")
@@ -46,6 +67,28 @@ func _ready() -> void:
 	camera_pivot.top_level = true
 	_sync_camera_behind_car()
 	_setup_headlights()
+
+
+func apply_traffic_paint() -> void:
+	var body_mesh := find_child("Carroceria", true, false)
+	if body_mesh is MeshInstance3D:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = TRAFFIC_COLORS[randi() % TRAFFIC_COLORS.size()]
+		mat.roughness = 0.35
+		mat.metallic = 0.25
+		body_mesh.material_override = mat
+
+
+func start_traffic_ai(nodes_data: Array, neighbors_data: Array, start_idx: int, next_idx: int) -> void:
+	is_traffic_vehicle = true
+	ai_active = true
+	road_nodes = nodes_data
+	road_neighbors = neighbors_data
+	prev_node_idx = start_idx
+	target_node_idx = next_idx
+	ai_cruise_kmh = randf_range(28.0, 42.0)
+	brake = 0.0
+	add_to_group("traffic_vehicles")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -78,12 +121,13 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	if headlights_root != null and (driver != null or ai_active):
+		if headlights_override == -1 or ai_active:
+			var dn := get_tree().get_first_node_in_group("day_night")
+			headlights_root.visible = dn != null and dn.is_night
+
 	if driver == null:
 		return
-
-	if headlights_override == -1 and headlights_root != null:
-		var dn := get_tree().get_first_node_in_group("day_night")
-		headlights_root.visible = dn != null and dn.is_night
 
 	camera_pivot.global_position = global_position + Vector3(0.0, 1.6, 0.0)
 
@@ -102,6 +146,9 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	if driver == null:
+		if ai_active:
+			_process_traffic_ai(delta)
+			return
 		engine_force = 0.0
 		steering = move_toward(steering, 0.0, steer_speed * 2.0 * delta)
 		brake = parking_brake
@@ -154,7 +201,119 @@ func _physics_process(delta: float) -> void:
 		wheel_br.wheel_friction_slip = base_rear_slip
 
 
+func _process_traffic_ai(delta: float) -> void:
+	if target_node_idx < 0 or target_node_idx >= road_nodes.size():
+		ai_active = false
+		return
+
+	var p_prev: Array = road_nodes[prev_node_idx] if prev_node_idx >= 0 else road_nodes[target_node_idx]
+	var p_curr: Array = road_nodes[target_node_idx]
+	var prev_pos := Vector3(p_prev[0], global_position.y, p_prev[1])
+	var raw_target := Vector3(p_curr[0], global_position.y, p_curr[1])
+
+	var seg_dir := raw_target - prev_pos
+	seg_dir.y = 0.0
+	var lane_target := raw_target
+	if seg_dir.length_squared() > 1.0:
+		var seg_right := seg_dir.normalized().cross(Vector3.UP).normalized()
+		lane_target = raw_target + seg_right * 2.0
+
+	if global_position.distance_to(lane_target) < 5.5:
+		_pick_next_road_node()
+		return
+
+	var local_target := to_local(lane_target)
+	var desired_steer := clampf(atan2(local_target.x, maxf(local_target.z, 1.5)), -0.46, 0.46)
+	steering = move_toward(steering, desired_steer, 3.8 * delta)
+
+	if _check_obstacle_ahead():
+		engine_force = 0.0
+		brake = service_brake * 1.5
+		ai_stuck_timer += delta
+		if ai_stuck_timer > 5.0:
+			queue_free()
+		return
+
+	var speed_kmh := get_speed_kmh()
+	var turn_slowdown := 1.0 - clampf(absf(desired_steer) * 1.35, 0.0, 0.62)
+	var target_speed := ai_cruise_kmh * turn_slowdown
+
+	if speed_kmh < target_speed:
+		engine_force = max_engine_force * 0.48
+		brake = 0.0
+	elif speed_kmh > target_speed + 4.0:
+		engine_force = 0.0
+		brake = service_brake * 0.6
+	else:
+		engine_force = 0.0
+		brake = 0.0
+
+	if speed_kmh < 2.0:
+		ai_stuck_timer += delta
+		if ai_stuck_timer > 5.0:
+			queue_free()
+	else:
+		ai_stuck_timer = 0.0
+
+func _pick_next_road_node() -> void:
+	var nbs: Array = road_neighbors[target_node_idx]
+	if nbs.is_empty():
+		return
+
+	var p_prev: Array = road_nodes[prev_node_idx] if prev_node_idx >= 0 else road_nodes[target_node_idx]
+	var p_curr: Array = road_nodes[target_node_idx]
+	var in_dir := Vector2(p_curr[0] - p_prev[0], p_curr[1] - p_prev[1])
+	if in_dir.length_squared() > 0.01:
+		in_dir = in_dir.normalized()
+
+	var valid: Array = []
+	for nb in nbs:
+		if nb == prev_node_idx:
+			continue
+		var p_next: Array = road_nodes[nb]
+		var out_dir := Vector2(p_next[0] - p_curr[0], p_next[1] - p_curr[1])
+		if out_dir.length_squared() > 0.01 and in_dir.dot(out_dir.normalized()) > -0.25:
+			valid.append(nb)
+
+	if valid.is_empty():
+		for nb in nbs:
+			if nb != prev_node_idx:
+				valid.append(nb)
+	if valid.is_empty():
+		valid = nbs
+
+	var chosen: int = valid[randi() % valid.size()]
+	prev_node_idx = target_node_idx
+	target_node_idx = chosen
+
+func _check_obstacle_ahead() -> bool:
+	var fwd := Vector3(global_basis.z.x, 0.0, global_basis.z.z).normalized()
+	var space := get_world_3d().direct_space_state
+	for x_off in [-0.65, 0.0, 0.65]:
+		var origin := to_global(Vector3(x_off, 0.85, 2.3))
+		var query := PhysicsRayQueryParameters3D.create(origin, origin + fwd * 8.0)
+		query.exclude = [get_rid()]
+		var hit := space.intersect_ray(query)
+		if hit.is_empty():
+			continue
+		var col = hit["collider"]
+		# Solo frena por vehiculos, peatones o el jugador; ignora casas y postes al llegar a esquinas.
+		if col is VehicleBody3D or col is CharacterBody3D:
+			if col.is_in_group("pedestrians") and col.has_method("alert_danger"):
+				col.alert_danger(global_position)
+			return true
+	return false
+
 func enter_vehicle(new_driver: Node3D) -> void:
+	if ai_active:
+		ai_active = false
+		remove_from_group("traffic_vehicles")
+		# El conductor NPC sale corriendo al ser robado su vehiculo.
+		var victim := PEDESTRIAN_SCENE.instantiate()
+		get_tree().current_scene.add_child(victim)
+		victim.global_position = _get_safe_exit_position() + Vector3(0.0, 0.15, 0.0)
+		victim.alert_danger(global_position)
+
 	driver = new_driver
 	headlights_override = -1
 	add_collision_exception_with(new_driver)

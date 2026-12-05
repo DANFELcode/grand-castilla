@@ -42,7 +42,7 @@ func _physics_process(delta: float) -> void:
 
 func _try_spawn_pedestrian() -> void:
 	var space := player.get_world_3d().direct_space_state
-	for _attempt in range(8):
+	for _attempt in range(14):
 		var ang := randf() * TAU
 		var dist := randf_range(min_spawn_dist, max_spawn_dist)
 		var sx := player.global_position.x + cos(ang) * dist
@@ -51,8 +51,11 @@ func _try_spawn_pedestrian() -> void:
 		var hit := space.intersect_ray(query)
 		if not hit.is_empty():
 			var pos: Vector3 = hit["position"]
-			# Solo aparece sobre calles, andenes o parque (descarta techos de casas).
-			if pos.y >= -0.05 and pos.y < 0.25:
+			var col = hit["collider"]
+			var surf_name := ""
+			if col is Node:
+				surf_name = col.name + (col.get_parent().name if col.get_parent() != null else "")
+			if pos.y >= -0.05 and pos.y < 0.25 and not ("Asfalto_Vias" in surf_name):
 				var ped := PEDESTRIAN_SCENE.instantiate()
 				get_tree().current_scene.add_child(ped)
 				ped.global_position = Vector3(pos.x, pos.y + 0.08, pos.z)

@@ -26,6 +26,7 @@ var move_dir := Vector3.FORWARD
 var wander_timer := 0.0
 var flee_timer := 0.0
 var flash_timer := 0.0
+var vehicle_hit_cooldown := 0.0
 var base_color := Color.WHITE
 var mat: StandardMaterial3D
 
@@ -41,6 +42,8 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if vehicle_hit_cooldown > 0.0:
+		vehicle_hit_cooldown -= delta
 	if flash_timer > 0.0:
 		flash_timer -= delta
 		mat.albedo_color = Color(0.95, 0.2, 0.2)
@@ -67,11 +70,14 @@ func _physics_process(delta: float) -> void:
 		wander_timer -= delta
 		if wander_timer <= 0.0:
 			_pick_random_direction()
-
+	
+	if state == State.WALKING:
+		_avoid_roads()
+		
 	velocity.x = move_toward(velocity.x, move_dir.x * speed, 10.0 * delta)
 	velocity.z = move_toward(velocity.z, move_dir.z * speed, 10.0 * delta)
 	move_and_slide()
-	_check_vehicle_impact()
+	_check_vehicle_impact(delta)
 
 	if is_on_wall():
 		var wall_n := get_wall_normal()
@@ -117,16 +123,53 @@ func _pick_random_direction() -> void:
 	move_dir = Vector3(cos(ang), 0.0, sin(ang))
 	wander_timer = randf_range(4.0, 9.0)
 
-func _check_vehicle_impact() -> void:
+func _check_vehicle_impact(delta: float) -> void:
+	if vehicle_hit_cooldown > 0.0:
+		return
 	for node in get_tree().get_nodes_in_group("vehicles"):
 		if not (node is VehicleBody3D):
 			continue
-		var speed_kmh: float = node.linear_velocity.length() * 3.6
+		var speed_ms: float = node.linear_velocity.length()
+		var speed_kmh: float = speed_ms * 3.6
 		if speed_kmh < 6.0:
 			continue
-		var hit_radius := 2.45 if node.mass > 500.0 else 1.45
-		if global_position.distance_to(node.global_position) < hit_radius:
-			var dmg := 100.0 if speed_kmh >= 24.0 else 45.0
+		var local_p: Vector3 = node.to_local(global_position)
+		var is_car: bool = node.mass > 500.0
+		var half_w := 1.40 if is_car else 0.85
+		var speed_lead := clampf(speed_ms * delta, 0.0, 0.8)
+		var half_l := (2.65 if is_car else 1.55) + speed_lead
+		if absf(local_p.x) <= half_w and absf(local_p.z) <= half_l and absf(local_p.y) <= 1.8:
+			vehicle_hit_cooldown = 0.7
+			var dmg := 100.0 if speed_kmh >= 25.0 else 35.0
 			take_damage(dmg, node.global_position)
-			global_position += node.linear_velocity.normalized() * 0.65
+			var push_dir := Vector3(node.linear_velocity.x, 0.0, node.linear_velocity.z).normalized()
+			global_position += push_dir * (0.9 if dmg >= 100.0 else 0.5)
 			return
+			
+			
+func _avoid_roads() -> void:
+	var ahead := global_position + move_dir * 1.4
+	var query := PhysicsRayQueryParameters3D.create(
+		Vector3(ahead.x, global_position.y + 1.2, ahead.z),
+		Vector3(ahead.x, global_position.y - 1.5, ahead.z)
+	)
+	query.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return
+	var col = hit["collider"]
+	var surf_name := ""
+	if col is Node:
+		surf_name = col.name + (col.get_parent().name if col.get_parent() != null else "")
+	if "Asfalto_Vias" in surf_name:
+		# Si viene un carro cerca o al azar la mayoria de veces, gira para seguir por el anden.
+		if _is_vehicle_approaching() or randf() < 0.85:
+			move_dir = move_dir.rotated(Vector3.UP, PI * 0.5 * (1.0 if randf() < 0.5 else -1.0)).normalized()
+			wander_timer = randf_range(2.5, 5.0)
+
+
+func _is_vehicle_approaching() -> bool:
+	for v in get_tree().get_nodes_in_group("vehicles"):
+		if v is VehicleBody3D and v.global_position.distance_to(global_position) < 24.0:
+			return true
+	return false
