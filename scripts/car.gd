@@ -23,6 +23,10 @@ const TRAFFIC_COLORS: Array[Color] = [
 @export var high_speed_steer := 0.28
 @export var steer_speed := 4.5
 @export var mouse_sensitivity := 0.0025
+@export var max_vehicle_health := 350.0
+var vehicle_health := 350.0
+var is_disabled := false
+var smoke_timer := 0.0
 
 @onready var wheel_fl: VehicleWheel3D = $WheelFL
 @onready var wheel_fr: VehicleWheel3D = $WheelFR
@@ -39,6 +43,7 @@ var exit_cooldown := 0.0
 var base_rear_slip := 3.3
 var headlights_root: Node3D
 var headlights_override := -1
+var engine_audio: AudioStreamPlayer3D
 
 var ai_active := false
 var is_traffic_vehicle := false
@@ -52,6 +57,7 @@ var ai_reverse_timer := 0.0
 
 
 func _ready() -> void:
+	vehicle_health = 180.0 if mass <= 500.0 else max_vehicle_health
 	add_to_group("vehicles")
 	spring_arm.add_excluded_object(get_rid())
 	if is_zero_approx(angular_damp):
@@ -67,6 +73,12 @@ func _ready() -> void:
 	camera_pivot.top_level = true
 	_sync_camera_behind_car()
 	_setup_headlights()
+	engine_audio = AudioStreamPlayer3D.new()
+	engine_audio.stream = SoundFX.engine_stream
+	engine_audio.volume_db = -14.0
+	engine_audio.max_distance = 35.0
+	engine_audio.unit_size = 6.0
+	add_child(engine_audio)
 
 
 func apply_traffic_paint() -> void:
@@ -121,10 +133,27 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	if vehicle_health < max_vehicle_health * 0.5:
+		smoke_timer -= delta
+		if smoke_timer <= 0.0:
+			smoke_timer = 0.14 if is_disabled else 0.26
+			_spawn_engine_smoke()
+
 	if headlights_root != null and (driver != null or ai_active):
 		if headlights_override == -1 or ai_active:
 			var dn := get_tree().get_first_node_in_group("day_night")
 			headlights_root.visible = dn != null and dn.is_night
+
+	if engine_audio != null:
+		if driver != null and not is_disabled:
+			if not engine_audio.playing:
+				engine_audio.play()
+			var ratio := clampf(get_speed_kmh() / maxf(max_speed_kmh, 1.0), 0.0, 1.0)
+			var base_p := 1.15 if mass <= 500.0 else 0.72
+			var top_p := 2.65 if mass <= 500.0 else 1.95
+			engine_audio.pitch_scale = lerpf(engine_audio.pitch_scale, lerpf(base_p, top_p, ratio), 6.0 * delta)
+		elif engine_audio.playing:
+			engine_audio.stop()
 
 	if driver == null:
 		return
@@ -134,7 +163,7 @@ func _process(delta: float) -> void:
 	var forward_speed := linear_velocity.dot(global_basis.z)
 	var speed_kmh := absf(forward_speed) * 3.6
 	mouse_idle_time += delta
-	if mouse_idle_time > 1.2 and speed_kmh > 3.0:
+	if mouse_idle_time > 1.2 and speed_kmh > 3.0 and not Input.is_action_pressed("aim"):
 		var forward_flat := Vector3(global_basis.z.x, 0.0, global_basis.z.z).normalized()
 		if forward_flat.length_squared() > 0.001:
 			var reversing := forward_speed < -1.5 and Input.is_action_pressed("move_backward")
@@ -170,6 +199,11 @@ func _physics_process(delta: float) -> void:
 
 	var throttle := Input.get_action_strength("move_forward")
 	var reverse_in := Input.get_action_strength("move_backward")
+
+	if is_disabled:
+		engine_force = 0.0
+		brake = service_brake * 0.6
+		return
 
 	engine_force = 0.0
 	brake = 0.0
@@ -313,6 +347,11 @@ func enter_vehicle(new_driver: Node3D) -> void:
 		get_tree().current_scene.add_child(victim)
 		victim.global_position = _get_safe_exit_position() + Vector3(0.0, 0.15, 0.0)
 		victim.alert_danger(global_position)
+		var ws = get_tree().get_first_node_in_group("wanted_system")
+		if ws != null:
+			ws.report_crime(1)
+		
+
 
 	driver = new_driver
 	headlights_override = -1
@@ -396,3 +435,45 @@ func _get_safe_exit_position() -> Vector3:
 		return left_target
 	var right_local := Vector3(-exit_point.position.x, exit_point.position.y, exit_point.position.z)
 	return to_global(right_local)
+
+
+func take_damage(amount: float) -> void:
+	if is_disabled:
+		return
+	vehicle_health = maxf(0.0, vehicle_health - amount)
+
+	if ai_active:
+		# Avisa a la policia si disparas a carros ajenos y el conductor huye a toda velocidad.
+		var ws = get_tree().get_first_node_in_group("wanted_system")
+		if ws != null:
+			ws.report_crime(1)
+		ai_cruise_kmh = 78.0
+
+	if vehicle_health <= 0.0:
+		is_disabled = true
+		engine_force = 0.0
+		if ai_active:
+			ai_active = false
+			remove_from_group("traffic_vehicles")
+			var victim := PEDESTRIAN_SCENE.instantiate()
+			get_tree().current_scene.add_child(victim)
+			victim.global_position = _get_safe_exit_position() + Vector3(0.0, 0.15, 0.0)
+			victim.alert_danger(global_position)
+
+
+func _spawn_engine_smoke() -> void:
+	var puff := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.28 if is_disabled else 0.18
+	sphere.height = sphere.radius * 2.0
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.18, 0.16, 0.15) if not is_disabled else (Color(1.0, 0.42, 0.1) if randf() < 0.25 else Color(0.12, 0.12, 0.12))
+	sphere.material = mat
+	puff.mesh = sphere
+	get_tree().current_scene.add_child(puff)
+	var hood_z := 1.45 if mass > 500.0 else 0.2
+	puff.global_position = to_global(Vector3(randf_range(-0.25, 0.25), 0.95, hood_z))
+	var tw := create_tween()
+	tw.tween_property(puff, "global_position:y", puff.global_position.y + 1.8, 0.55)
+	tw.finished.connect(puff.queue_free)

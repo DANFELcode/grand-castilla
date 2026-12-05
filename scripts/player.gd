@@ -59,6 +59,9 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("reload"):
+		_start_reload()
+
 	if in_vehicle:
 		return
 
@@ -73,9 +76,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 
-	if event.is_action_pressed("reload"):
-		_start_reload()
-
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var sens := mouse_sensitivity * 0.65 if Input.is_action_pressed("aim") else mouse_sensitivity
 		camera_pivot.rotation.y -= event.relative.x * sens
@@ -87,10 +87,14 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if in_vehicle:
-		return
-
 	_update_combat_timers(delta)
+
+	if in_vehicle:
+		var drive_aiming := Input.is_action_pressed("aim")
+		crosshair.visible = drive_aiming
+		if drive_aiming and Input.is_action_pressed("shoot"):
+			_try_shoot()
+		return
 
 	if not is_on_floor():
 		var current_gravity := jump_gravity if velocity.y > 0.0 else fall_gravity
@@ -169,6 +173,7 @@ func _start_reload() -> void:
 		return
 	is_reloading = true
 	reload_timer = reload_time
+	SoundFX.play_reload()
 
 
 func _try_shoot() -> void:
@@ -180,13 +185,18 @@ func _try_shoot() -> void:
 
 	current_ammo -= 1
 	fire_cooldown = fire_rate
+	SoundFX.play_gunshot(global_position, true)
 	arma.position.z = -0.33
 	camera_pivot.rotation.x = clampf(camera_pivot.rotation.x + deg_to_rad(0.8), deg_to_rad(-65.0), deg_to_rad(45.0))
 
-	var origin := camera.global_position
-	var ray_dir := -camera.global_basis.z
+	var active_cam: Camera3D = current_vehicle.camera if (in_vehicle and current_vehicle != null) else camera
+	var origin := active_cam.global_position
+	var ray_dir := -active_cam.global_basis.z
 	var query := PhysicsRayQueryParameters3D.create(origin, origin + ray_dir * weapon_range)
-	query.exclude = [get_rid()]
+	var excluded: Array[RID] = [get_rid()]
+	if in_vehicle and current_vehicle != null:
+		excluded.append(current_vehicle.get_rid())
+	query.exclude = excluded
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 
 	if not hit.is_empty():
@@ -222,9 +232,15 @@ func _spawn_impact_marker(pos: Vector3) -> void:
 func take_damage(amount: float) -> void:
 	health = maxf(0.0, health - amount)
 	if health <= 0.0:
+		if in_vehicle and current_vehicle != null:
+			current_vehicle.exit_vehicle()
+		var ws = get_tree().get_first_node_in_group("wanted_system")
+		if ws != null:
+			ws.clear_wanted()
 		health = max_health
-		global_position = Vector3(0.0, 0.5, 0.0)
-
+		current_ammo = mag_size
+		reserve_ammo = 48
+		global_position = Vector3(124.0, 0.5, -62.0)
 
 func on_enter_vehicle() -> void:
 	in_vehicle = true

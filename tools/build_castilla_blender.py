@@ -33,6 +33,58 @@ def in_bounds(pts: list[tuple[float, float]], margin: float = 40.0) -> bool:
     return (BOUNDS_X[0] - margin) <= cx <= (BOUNDS_X[1] + margin) and (BOUNDS_Y[0] - margin) <= cy <= (BOUNDS_Y[1] + margin)
 
 
+def clip_segment_to_box(
+    x1: float, y1: float, x2: float, y2: float,
+    xmin: float, xmax: float, ymin: float, ymax: float
+) -> tuple[float, float, float, float] | None:
+    dx, dy = x2 - x1, y2 - y1
+    t0, t1 = 0.0, 1.0
+    for p, q in ((-dx, x1 - xmin), (dx, xmax - x1), (-dy, y1 - ymin), (dy, ymax - y1)):
+        if abs(p) < 1e-12:
+            if q < 0.0:
+                return None
+        else:
+            r = q / p
+            if p < 0.0:
+                if r > t1:
+                    return None
+                if r > t0:
+                    t0 = r
+            else:
+                if r < t0:
+                    return None
+                if r < t1:
+                    t1 = r
+    return (x1 + t0 * dx, y1 + t0 * dy, x1 + t1 * dx, y1 + t1 * dy)
+
+
+def clip_polyline_to_box(
+    pts: list[tuple[float, float]],
+    xmin: float, xmax: float, ymin: float, ymax: float
+) -> list[list[tuple[float, float]]]:
+    chains: list[list[tuple[float, float]]] = []
+    current: list[tuple[float, float]] = []
+    for i in range(len(pts) - 1):
+        seg = clip_segment_to_box(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], xmin, xmax, ymin, ymax)
+        if seg is None:
+            if len(current) >= 2:
+                chains.append(current)
+            current = []
+            continue
+        ax, ay, bx, by = seg
+        if not current:
+            current = [(ax, ay), (bx, by)]
+        elif math.hypot(ax - current[-1][0], ay - current[-1][1]) < 0.05:
+            current.append((bx, by))
+        else:
+            if len(current) >= 2:
+                chains.append(current)
+            current = [(ax, ay), (bx, by)]
+    if len(current) >= 2:
+        chains.append(current)
+    return chains
+
+
 def point_in_poly(x: float, y: float, poly: list[tuple[float, float]]) -> bool:
     inside = False
     n = len(poly)
@@ -337,14 +389,20 @@ def build() -> None:
         if "highway" in tags:
             hw = tags["highway"]
             w = get_road_width(tags)
-            if hw in ("footway", "path", "pedestrian", "cycleway", "steps"):
-                add_polyline_ribbon(bm_paths, pts, w, 0.03, add_caps=True)
-            else:
-                add_polyline_ribbon(bm_roads, pts, w, 0.0, add_caps=True)
-                if hw in ("primary", "secondary", "tertiary") and w >= 8.4:
-                    add_polyline_ribbon(bm_lines, pts, 0.16, 0.02, add_caps=False)
-            for i in range(len(pts) - 1):
-                road_segments.append((pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], w * 0.5, hw, tags))
+            chains = clip_polyline_to_box(
+                pts,
+                BOUNDS_X[0] - 40.0, BOUNDS_X[1] + 40.0,
+                BOUNDS_Y[0] - 40.0, BOUNDS_Y[1] + 40.0,
+            )
+            for chain in chains:
+                if hw in ("footway", "path", "pedestrian", "cycleway", "steps"):
+                    add_polyline_ribbon(bm_paths, chain, w, 0.03, add_caps=True)
+                else:
+                    add_polyline_ribbon(bm_roads, chain, w, 0.0, add_caps=True)
+                    if hw in ("primary", "secondary", "tertiary") and w >= 8.4:
+                        add_polyline_ribbon(bm_lines, chain, 0.16, 0.02, add_caps=False)
+                for i in range(len(chain) - 1):
+                    road_segments.append((chain[i][0], chain[i][1], chain[i + 1][0], chain[i + 1][1], w * 0.5, hw, tags))
             continue
 
         if len(pts) < 3:

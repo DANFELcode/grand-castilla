@@ -8,6 +8,7 @@
 [ext_resource type="PackedScene" uid="uid://bktjac3tob8bp" path="res://scenes/hud.tscn" id="5_o8sux"]
 [ext_resource type="Script" uid="uid://o12qjtrk7bbw" path="res://scripts/npc_spawner.gd" id="7_elcj2"]
 [ext_resource type="Script" uid="uid://bvv626jm0oxw2" path="res://scripts/traffic_spawner.gd" id="8_jot8l"]
+[ext_resource type="Script" uid="uid://dk4l73fmey1ib" path="res://scripts/wanted_system.gd" id="9_o8sux"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_061ds"]
 sky_horizon_color = Color(0.66224277, 0.6717428, 0.6867428, 1)
@@ -49,3 +50,6 @@ script = ExtResource("7_elcj2")
 
 [node name="TrafficSpawner" type="Node" parent="." unique_id=1547059697]
 script = ExtResource("8_jot8l")
+
+[node name="WantedSystem" type="Node" parent="." unique_id=1611787988]
+script = ExtResource("9_o8sux")

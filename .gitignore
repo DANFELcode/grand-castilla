@@ -7,3 +7,4 @@
 
 # Exported builds
 exports/
+*.tmp

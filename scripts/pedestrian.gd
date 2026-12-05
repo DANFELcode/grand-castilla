@@ -56,6 +56,15 @@ func _physics_process(delta: float) -> void:
 		visual.rotation.x = lerpf(visual.rotation.x, deg_to_rad(-78.0), 8.0 * delta)
 		return
 
+	if global_position.y < -5.0:
+		queue_free()
+		return
+
+	if absf(global_position.x) > 345.0 or absf(global_position.z) > 335.0:
+		var to_center := Vector3(-global_position.x, 0.0, -global_position.z)
+		if to_center.length_squared() > 1.0:
+			move_dir = to_center.normalized()
+
 	if not is_on_floor():
 		velocity += get_gravity() * delta
 
@@ -104,17 +113,22 @@ func alert_danger(threat_pos: Vector3) -> void:
 	flee_timer = randf_range(8.0, 12.0)
 
 
-func take_damage(amount: float, attacker_pos: Vector3 = Vector3.ZERO) -> void:
+func take_damage(amount: float, attacker_pos: Vector3 = Vector3.ZERO, by_player: bool = true) -> void:
 	if state == State.DEAD:
 		return
 	health -= amount
 	flash_timer = 0.14
+	var ws = get_tree().get_first_node_in_group("wanted_system") if by_player else null
 	if health <= 0.0:
 		state = State.DEAD
 		velocity = Vector3.ZERO
 		collision_shape.set_deferred("disabled", true)
+		if ws != null:
+			ws.report_crime(2, true)
 		get_tree().create_timer(15.0).timeout.connect(queue_free)
 	else:
+		if ws != null:
+			ws.report_crime(1)
 		alert_danger(attacker_pos)
 
 
@@ -141,7 +155,8 @@ func _check_vehicle_impact(delta: float) -> void:
 		if absf(local_p.x) <= half_w and absf(local_p.z) <= half_l and absf(local_p.y) <= 1.8:
 			vehicle_hit_cooldown = 0.7
 			var dmg := 100.0 if speed_kmh >= 25.0 else 35.0
-			take_damage(dmg, node.global_position)
+			var hit_by_player: bool = node.driver != null
+			take_damage(dmg, node.global_position, hit_by_player)
 			var push_dir := Vector3(node.linear_velocity.x, 0.0, node.linear_velocity.z).normalized()
 			global_position += push_dir * (0.9 if dmg >= 100.0 else 0.5)
 			return
