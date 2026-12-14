@@ -37,12 +37,69 @@ extends CharacterBody3D
 @onready var crosshair: ColorRect = $AimUI/Crosshair
 
 var health := 100.0
+var money: int = 50000
+var weapons: Array[Dictionary] = [
+	{
+		"name": "PISTOLA",
+		"damage": 32.0,
+		"fire_rate": 0.22,
+		"mag_size": 12,
+		"ammo": 12,
+		"reserve": 60,
+		"reload_time": 1.3,
+		"range": 95.0,
+		"pellets": 1,
+		"spread": 0.004,
+		"recoil": 0.8,
+		"pitch": 1.0,
+		"drive_by": true,
+		"scale": Vector3(1.0, 1.0, 1.0),
+		"color": Color(0.14, 0.15, 0.17),
+	},
+	{
+		"name": "SMG",
+		"damage": 19.0,
+		"fire_rate": 0.095,
+		"mag_size": 30,
+		"ammo": 30,
+		"reserve": 150,
+		"reload_time": 1.6,
+		"range": 75.0,
+		"pellets": 1,
+		"spread": 0.026,
+		"recoil": 0.45,
+		"pitch": 1.22,
+		"drive_by": true,
+		"scale": Vector3(1.15, 1.15, 1.55),
+		"color": Color(0.10, 0.12, 0.15),
+	},
+	{
+		"name": "ESCOPETA",
+		"damage": 18.0,
+		"fire_rate": 0.78,
+		"mag_size": 6,
+		"ammo": 6,
+		"reserve": 30,
+		"reload_time": 1.9,
+		"range": 34.0,
+		"pellets": 7,
+		"spread": 0.075,
+		"recoil": 2.4,
+		"pitch": 0.66,
+		"drive_by": false,
+		"scale": Vector3(1.2, 1.1, 2.25),
+		"color": Color(0.28, 0.16, 0.09),
+	},
+]
+var current_weapon_idx := 0
 var current_ammo := 12
-var reserve_ammo := 48
+var reserve_ammo := 60
 var fire_cooldown := 0.0
 var reload_timer := 0.0
 var is_reloading := false
 var hitmarker_timer := 0.0
+var aim_cop_cooldown := 0.0
+var vehicle_hit_cooldown := 0.0
 
 var in_vehicle := false
 var current_vehicle = null
@@ -50,7 +107,7 @@ var current_vehicle = null
 
 func _ready() -> void:
 	health = max_health
-	current_ammo = mag_size
+	_equip_weapon(0)
 	spring_arm.add_excluded_object(get_rid())
 	camera.make_current()
 	arma.visible = false
@@ -61,6 +118,19 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("reload"):
 		_start_reload()
+
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_1:
+			_equip_weapon(0)
+		elif event.physical_keycode == KEY_2:
+			_equip_weapon(1)
+		elif event.physical_keycode == KEY_3:
+			_equip_weapon(2)
+	elif event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_cycle_weapon(1)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_cycle_weapon(-1)
 
 	if in_vehicle:
 		return
@@ -73,6 +143,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event.is_action_pressed("interact"):
 		if _try_enter_nearest_vehicle():
+			get_viewport().set_input_as_handled()
+			return
+
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_G:
+		if _try_board_sitp_as_passenger():
 			get_viewport().set_input_as_handled()
 			return
 
@@ -92,8 +167,10 @@ func _physics_process(delta: float) -> void:
 	if in_vehicle:
 		var drive_aiming := Input.is_action_pressed("aim")
 		crosshair.visible = drive_aiming
-		if drive_aiming and Input.is_action_pressed("shoot"):
-			_try_shoot()
+		if drive_aiming:
+			_check_aiming_at_police()
+			if Input.is_action_pressed("shoot"):
+				_try_shoot()
 		return
 
 	if not is_on_floor():
@@ -107,8 +184,10 @@ func _physics_process(delta: float) -> void:
 	arma.visible = is_aiming
 	crosshair.visible = is_aiming
 
-	if is_aiming and Input.is_action_pressed("shoot"):
-		_try_shoot()
+	if is_aiming:
+		_check_aiming_at_police()
+		if Input.is_action_pressed("shoot"):
+			_try_shoot()
 
 	arma.position.z = lerpf(arma.position.z, -0.42, 16.0 * delta)
 	var target_gun_pitch := deg_to_rad(-35.0) if is_reloading else 0.0
@@ -146,9 +225,14 @@ func _physics_process(delta: float) -> void:
 	camera.fov = lerpf(camera.fov, target_fov, aim_zoom_speed * delta)
 
 	move_and_slide()
+	_check_vehicle_impact(delta)
 
 
 func _update_combat_timers(delta: float) -> void:
+	if vehicle_hit_cooldown > 0.0:
+		vehicle_hit_cooldown -= delta
+	if aim_cop_cooldown > 0.0:
+		aim_cop_cooldown -= delta
 	if fire_cooldown > 0.0:
 		fire_cooldown -= delta
 
@@ -165,7 +249,49 @@ func _update_combat_timers(delta: float) -> void:
 			var loaded := mini(needed, reserve_ammo)
 			current_ammo += loaded
 			reserve_ammo -= loaded
+			weapons[current_weapon_idx]["ammo"] = current_ammo
+			weapons[current_weapon_idx]["reserve"] = reserve_ammo
 			is_reloading = false
+
+
+func _equip_weapon(idx: int) -> void:
+	if idx < 0 or idx >= weapons.size():
+		return
+	if in_vehicle and not bool(weapons[idx]["drive_by"]):
+		return
+	weapons[current_weapon_idx]["ammo"] = current_ammo
+	weapons[current_weapon_idx]["reserve"] = reserve_ammo
+	current_weapon_idx = idx
+	var w: Dictionary = weapons[idx]
+	weapon_damage = float(w["damage"])
+	fire_rate = float(w["fire_rate"])
+	mag_size = int(w["mag_size"])
+	reload_time = float(w["reload_time"])
+	weapon_range = float(w["range"])
+	current_ammo = int(w["ammo"])
+	reserve_ammo = int(w["reserve"])
+	is_reloading = false
+	reload_timer = 0.0
+	if arma != null:
+		arma.scale = w["scale"]
+		var wmat := StandardMaterial3D.new()
+		wmat.albedo_color = w["color"]
+		wmat.roughness = 0.45
+		wmat.metallic = 0.4
+		arma.material_override = wmat
+
+
+func _cycle_weapon(step: int) -> void:
+	var n := weapons.size()
+	for i in range(1, n + 1):
+		var next_idx := posmod(current_weapon_idx + step * i, n)
+		if not in_vehicle or bool(weapons[next_idx]["drive_by"]):
+			_equip_weapon(next_idx)
+			return
+
+
+func get_weapon_name() -> String:
+	return String(weapons[current_weapon_idx]["name"])
 
 
 func _start_reload() -> void:
@@ -176,6 +302,27 @@ func _start_reload() -> void:
 	SoundFX.play_reload()
 
 
+func _check_aiming_at_police() -> void:
+	if aim_cop_cooldown > 0.0:
+		return
+	var active_cam: Camera3D = current_vehicle.camera if (in_vehicle and current_vehicle != null) else camera
+	var origin := active_cam.global_position
+	var ray_dir := -active_cam.global_basis.z
+	var query := PhysicsRayQueryParameters3D.create(origin, origin + ray_dir * 38.0)
+	var excluded: Array[RID] = [get_rid()]
+	if in_vehicle and current_vehicle != null:
+		excluded.append(current_vehicle.get_rid())
+	query.exclude = excluded
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty():
+		var col = hit["collider"]
+		if col is Node and col.is_in_group("police"):
+			var ws = get_tree().get_first_node_in_group("wanted_system")
+			if ws != null and ws.wanted_level == 0:
+				ws.report_crime(1)
+				aim_cop_cooldown = 3.0
+
+
 func _try_shoot() -> void:
 	if is_reloading or fire_cooldown > 0.0:
 		return
@@ -184,30 +331,39 @@ func _try_shoot() -> void:
 		return
 
 	current_ammo -= 1
+	weapons[current_weapon_idx]["ammo"] = current_ammo
 	fire_cooldown = fire_rate
-	SoundFX.play_gunshot(global_position, true)
-	arma.position.z = -0.33
-	camera_pivot.rotation.x = clampf(camera_pivot.rotation.x + deg_to_rad(0.8), deg_to_rad(-65.0), deg_to_rad(45.0))
+	var w: Dictionary = weapons[current_weapon_idx]
+	SoundFX.play_gunshot(global_position, true, float(w["pitch"]))
+	arma.position.z = -0.30 if int(w["pellets"]) > 1 else -0.34
+	camera_pivot.rotation.x = clampf(camera_pivot.rotation.x + deg_to_rad(float(w["recoil"])), deg_to_rad(-65.0), deg_to_rad(45.0))
 
 	var active_cam: Camera3D = current_vehicle.camera if (in_vehicle and current_vehicle != null) else camera
 	var origin := active_cam.global_position
-	var ray_dir := -active_cam.global_basis.z
-	var query := PhysicsRayQueryParameters3D.create(origin, origin + ray_dir * weapon_range)
+	var base_dir := -active_cam.global_basis.z
+	var cam_right := active_cam.global_basis.x
+	var cam_up := active_cam.global_basis.y
 	var excluded: Array[RID] = [get_rid()]
 	if in_vehicle and current_vehicle != null:
 		excluded.append(current_vehicle.get_rid())
-	query.exclude = excluded
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 
-	if not hit.is_empty():
-		var hit_pos: Vector3 = hit["position"]
-		var collider = hit["collider"]
-		_spawn_impact_marker(hit_pos)
-		if collider is RigidBody3D:
-			collider.apply_impulse(ray_dir * 45.0, hit_pos - collider.global_position)
-		if collider != null and collider.has_method("take_damage"):
-			collider.take_damage(weapon_damage)
-			hitmarker_timer = 0.12
+	var pellets: int = int(w["pellets"])
+	var spread: float = float(w["spread"])
+	var space := get_world_3d().direct_space_state
+	for _p in range(pellets):
+		var ray_dir := (base_dir + cam_right * randf_range(-spread, spread) + cam_up * randf_range(-spread, spread)).normalized()
+		var query := PhysicsRayQueryParameters3D.create(origin, origin + ray_dir * weapon_range)
+		query.exclude = excluded
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty():
+			var hit_pos: Vector3 = hit["position"]
+			var collider = hit["collider"]
+			_spawn_impact_marker(hit_pos)
+			if collider is RigidBody3D:
+				collider.apply_impulse(ray_dir * 45.0, hit_pos - collider.global_position)
+			if collider != null and collider.has_method("take_damage"):
+				collider.take_damage(weapon_damage)
+				hitmarker_timer = 0.12
 	for ped in get_tree().get_nodes_in_group("pedestrians"):
 		if ped is Node3D and ped.global_position.distance_to(global_position) < 35.0:
 			if ped.has_method("alert_danger"):
@@ -229,6 +385,10 @@ func _spawn_impact_marker(pos: Vector3) -> void:
 	get_tree().create_timer(0.25).timeout.connect(spark.queue_free)
 
 
+func add_money(amount: int) -> void:
+	money = maxi(0, money + amount)
+
+
 func take_damage(amount: float) -> void:
 	health = maxf(0.0, health - amount)
 	if health <= 0.0:
@@ -242,6 +402,30 @@ func take_damage(amount: float) -> void:
 		reserve_ammo = 48
 		global_position = Vector3(124.0, 0.5, -62.0)
 
+
+func _check_vehicle_impact(delta: float) -> void:
+	if in_vehicle or vehicle_hit_cooldown > 0.0:
+		return
+	for node in get_tree().get_nodes_in_group("vehicles"):
+		if not (node is VehicleBody3D):
+			continue
+		var speed_ms: float = node.linear_velocity.length()
+		var speed_kmh: float = speed_ms * 3.6
+		if speed_kmh < 10.0:
+			continue
+		var local_p: Vector3 = node.to_local(global_position)
+		var is_bus: bool = node.mass > 3000.0
+		var is_car: bool = node.mass > 500.0
+		var half_w := 1.65 if is_bus else (1.40 if is_car else 0.85)
+		var half_l := (4.30 if is_bus else (2.65 if is_car else 1.55)) + clampf(speed_ms * delta, 0.0, 0.9)
+		if absf(local_p.x) <= half_w and absf(local_p.z) <= half_l and absf(local_p.y) <= 2.2:
+			vehicle_hit_cooldown = 0.9
+			var dmg := 75.0 if speed_kmh >= 50.0 else (45.0 if speed_kmh >= 25.0 else 18.0)
+			take_damage(dmg)
+			var push_dir := Vector3(node.linear_velocity.x, 0.0, node.linear_velocity.z).normalized()
+			velocity = push_dir * clampf(speed_ms * 0.9, 5.0, 14.0) + Vector3(0.0, 3.2, 0.0)
+			return
+
 func on_enter_vehicle() -> void:
 	in_vehicle = true
 	velocity = Vector3.ZERO
@@ -249,6 +433,8 @@ func on_enter_vehicle() -> void:
 	crosshair.visible = false
 	visual.visible = false
 	collision_shape.set_deferred("disabled", true)
+	if not bool(weapons[current_weapon_idx]["drive_by"]):
+		_equip_weapon(1)
 
 
 func on_exit_vehicle(spawn_pos: Vector3, face_yaw: float) -> void:
@@ -268,13 +454,30 @@ func _try_enter_nearest_vehicle() -> bool:
 	var best_dist := enter_vehicle_range
 	for node in get_tree().get_nodes_in_group("vehicles"):
 		if node is Node3D:
+			var limit := 5.5 if node.is_in_group("sitp_buses") else enter_vehicle_range
+			var dist := global_position.distance_to(node.global_position)
+			if dist < limit and dist < best_dist + 2.5:
+				best_dist = dist
+				nearest = node
+	if nearest != null:
+		current_vehicle = nearest
+		nearest.enter_vehicle(self)
+		return true
+	return false
+
+
+func _try_board_sitp_as_passenger() -> bool:
+	var nearest = null
+	var best_dist := 6.0
+	for node in get_tree().get_nodes_in_group("sitp_buses"):
+		if node is Node3D and node.ai_active and node.driver == null and not node.is_disabled:
 			var dist := global_position.distance_to(node.global_position)
 			if dist < best_dist:
 				best_dist = dist
 				nearest = node
 	if nearest != null:
 		current_vehicle = nearest
-		nearest.enter_vehicle(self)
+		nearest.enter_as_passenger(self)
 		return true
 	return false
 

@@ -148,11 +148,12 @@ func _check_vehicle_impact(delta: float) -> void:
 		if speed_kmh < 6.0:
 			continue
 		var local_p: Vector3 = node.to_local(global_position)
+		var is_bus: bool = node.mass > 3000.0
 		var is_car: bool = node.mass > 500.0
-		var half_w := 1.40 if is_car else 0.85
-		var speed_lead := clampf(speed_ms * delta, 0.0, 0.8)
-		var half_l := (2.65 if is_car else 1.55) + speed_lead
-		if absf(local_p.x) <= half_w and absf(local_p.z) <= half_l and absf(local_p.y) <= 1.8:
+		var half_w := 1.65 if is_bus else (1.40 if is_car else 0.85)
+		var speed_lead := clampf(speed_ms * delta, 0.0, 0.9)
+		var half_l := (4.30 if is_bus else (2.65 if is_car else 1.55)) + speed_lead
+		if absf(local_p.x) <= half_w and absf(local_p.z) <= half_l and absf(local_p.y) <= 2.2:
 			vehicle_hit_cooldown = 0.7
 			var dmg := 100.0 if speed_kmh >= 25.0 else 35.0
 			var hit_by_player: bool = node.driver != null

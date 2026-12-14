@@ -24,12 +24,12 @@ func _ready() -> void:
 	ambient_player.play()
 
 
-func play_gunshot(pos: Vector3, is_player: bool = false) -> void:
+func play_gunshot(pos: Vector3, is_player: bool = false, pitch_mult: float = 1.0) -> void:
 	if is_player:
 		var p := AudioStreamPlayer.new()
 		p.stream = gunshot_stream
-		p.volume_db = -4.0
-		p.pitch_scale = randf_range(0.94, 1.06)
+		p.volume_db = -2.5 if pitch_mult < 0.8 else -4.0
+		p.pitch_scale = randf_range(0.95, 1.05) * pitch_mult
 		add_child(p)
 		p.finished.connect(p.queue_free)
 		p.play()

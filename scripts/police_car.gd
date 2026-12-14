@@ -7,6 +7,7 @@ const OFFICER_SCENE: PackedScene = preload("res://scenes/police_officer.tscn")
 var pursuit_active := false
 var siren_active := false
 var deployed_officers := false
+var stolen_by_player := false
 var siren_phase := 0.0
 var pursuit_stuck_timer := 0.0
 var pursuit_reverse_timer := 0.0
@@ -156,7 +157,9 @@ func start_pursuit() -> void:
 
 
 func enter_vehicle(player_node) -> void:
+	stolen_by_player = true
 	pursuit_active = false
+	deployed_officers = true
 	var ws = get_tree().get_first_node_in_group("wanted_system")
 	if ws != null:
 		ws.report_crime(3)
@@ -221,7 +224,9 @@ func _process_pursuit_ai(delta: float) -> void:
 		brake = parking_brake
 		return
 
-	var to_player := target_player.global_position - global_position
+	var evading: bool = wanted_system.is_evading
+	var nav_target: Vector3 = wanted_system.last_known_pos if evading else target_player.global_position
+	var to_player := nav_target - global_position
 	to_player.y = 0.0
 	var dist := to_player.length()
 
@@ -236,12 +241,19 @@ func _process_pursuit_ai(delta: float) -> void:
 		player_speed_kmh = player_vel.length() * 3.6
 
 	copilot_fire_timer -= delta
-	if dist <= 30.0 and dist >= 4.0 and copilot_fire_timer <= 0.0:
+	if not evading and dist <= 30.0 and dist >= 4.0 and copilot_fire_timer <= 0.0:
 		copilot_fire_timer = 1.25
 		_copilot_shoot()
 
+	# Si perdieron al jugador de vista, revisan la ultima posicion conocida y se detienen ahi.
+	if evading and dist < 10.0:
+		engine_force = 0.0
+		brake = service_brake * 1.4
+		steering = move_toward(steering, 0.0, steer_speed * delta)
+		return
+
 	# Si el jugador va a pie o lento cerca de la patrulla, frena y despliega policias; si huye rapido, intenta cerrarlo/embestirlo.
-	if dist < 16.0 and (not player_in_veh or player_speed_kmh < 22.0):
+	if not evading and dist < 16.0 and (not player_in_veh or player_speed_kmh < 22.0):
 		engine_force = 0.0
 		brake = service_brake * 1.4
 		steering = move_toward(steering, 0.0, steer_speed * delta)
@@ -268,7 +280,7 @@ func _process_pursuit_ai(delta: float) -> void:
 	else:
 		pursuit_stuck_timer = 0.0
 
-	var lead_pos := target_player.global_position + Vector3(player_vel.x, 0.0, player_vel.z) * (0.45 if player_in_veh else 0.0)
+	var lead_pos := nav_target if evading else (target_player.global_position + Vector3(player_vel.x, 0.0, player_vel.z) * (0.45 if player_in_veh else 0.0))
 	var to_intercept := lead_pos - global_position
 	to_intercept.y = 0.0
 	var desired_dir := to_intercept.normalized() if to_intercept.length_squared() > 0.5 else to_player.normalized()
@@ -290,6 +302,11 @@ func _process_pursuit_ai(delta: float) -> void:
 
 
 func _copilot_shoot() -> void:
+	if target_player == null:
+		return
+	if target_player.in_vehicle and target_player.current_vehicle != null and target_player.current_vehicle.passenger == target_player:
+		return
+
 	var muzzle_pos := to_global(Vector3(-1.05, 1.18, 0.35))
 	var target_pos := target_player.global_position + Vector3(0.0, 1.0, 0.0)
 	var query := PhysicsRayQueryParameters3D.create(muzzle_pos, target_pos)
@@ -318,8 +335,8 @@ func _copilot_shoot() -> void:
 		return
 	if target_player.in_vehicle and target_player.current_vehicle != null and target_player.current_vehicle.has_method("take_damage"):
 		target_player.current_vehicle.take_damage(10.0)
-		if randf() < 0.20 and target_player.has_method("take_damage"):
-			target_player.take_damage(3.0)
+		if target_player.current_vehicle.mass <= 500.0 and randf() < 0.30 and target_player.has_method("take_damage"):
+			target_player.take_damage(5.0)
 	elif target_player.has_method("take_damage"):
 		target_player.take_damage(8.0)
 

@@ -1,0 +1,103 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/sitp_bus.gd" id="1_sitp"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_bus"]
+size = Vector3(2.3, 2.25, 7.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_bus_body"]
+size = Vector3(2.3, 2.25, 7.6)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_bus_wheel"]
+top_radius = 0.48
+bottom_radius = 0.48
+height = 0.34
+
+[sub_resource type="SphereShape3D" id="SphereShape3D_bus_cam"]
+radius = 0.25
+
+[node name="SITPBus" type="VehicleBody3D"]
+mass = 6200.0
+center_of_mass_mode = 1
+center_of_mass = Vector3(0, -0.35, 0)
+script = ExtResource("1_sitp")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)
+shape = SubResource("BoxShape3D_bus")
+
+[node name="visual" type="Node3D" parent="."]
+
+[node name="Carroceria" type="MeshInstance3D" parent="visual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)
+mesh = SubResource("BoxMesh_bus_body")
+
+[node name="WheelFL" type="VehicleWheel3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.18, 0.55, 2.35)
+use_as_traction = true
+use_as_steering = true
+wheel_radius = 0.48
+wheel_friction_slip = 4.2
+suspension_stiffness = 65.0
+suspension_max_force = 95000.0
+damping_compression = 2.4
+damping_relaxation = 2.6
+
+[node name="Llanta" type="MeshInstance3D" parent="WheelFL"]
+transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("CylinderMesh_bus_wheel")
+
+[node name="WheelFR" type="VehicleWheel3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.18, 0.55, 2.35)
+use_as_traction = true
+use_as_steering = true
+wheel_radius = 0.48
+wheel_friction_slip = 4.2
+suspension_stiffness = 65.0
+suspension_max_force = 95000.0
+damping_compression = 2.4
+damping_relaxation = 2.6
+
+[node name="Llanta" type="MeshInstance3D" parent="WheelFR"]
+transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("CylinderMesh_bus_wheel")
+
+[node name="WheelBL" type="VehicleWheel3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.18, 0.55, -2.35)
+use_as_traction = true
+wheel_radius = 0.48
+wheel_friction_slip = 4.8
+suspension_stiffness = 65.0
+suspension_max_force = 95000.0
+damping_compression = 2.4
+damping_relaxation = 2.6
+
+[node name="Llanta" type="MeshInstance3D" parent="WheelBL"]
+transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("CylinderMesh_bus_wheel")
+
+[node name="WheelBR" type="VehicleWheel3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.18, 0.55, -2.35)
+use_as_traction = true
+wheel_radius = 0.48
+wheel_friction_slip = 4.8
+suspension_stiffness = 65.0
+suspension_max_force = 95000.0
+damping_compression = 2.4
+damping_relaxation = 2.6
+
+[node name="Llanta" type="MeshInstance3D" parent="WheelBR"]
+transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("CylinderMesh_bus_wheel")
+
+[node name="CameraPivot" type="Node3D" parent="."]
+transform = Transform3D(-1, 1.8176218e-08, -8.551238e-08, 0, 0.9781476, 0.2079117, 8.742278e-08, 0.2079117, -0.9781476, 0, 2.95, 0)
+
+[node name="SpringArm3D" type="SpringArm3D" parent="CameraPivot"]
+shape = SubResource("SphereShape3D_bus_cam")
+spring_length = 10.5
+
+[node name="Camera3D" type="Camera3D" parent="CameraPivot/SpringArm3D"]
+
+[node name="ExitPoint" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.1, 0.3, 2.2)

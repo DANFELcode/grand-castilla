@@ -23,6 +23,7 @@ const TRAFFIC_COLORS: Array[Color] = [
 @export var high_speed_steer := 0.28
 @export var steer_speed := 4.5
 @export var mouse_sensitivity := 0.0025
+@export var camera_height := 1.6
 @export var max_vehicle_health := 350.0
 var vehicle_health := 350.0
 var is_disabled := false
@@ -52,8 +53,12 @@ var road_neighbors: Array = []
 var prev_node_idx := -1
 var target_node_idx := -1
 var ai_cruise_kmh := 34.0
+var ai_lane_offset := 2.0
 var ai_stuck_timer := 0.0
 var ai_reverse_timer := 0.0
+var ai_yield_timer := 0.0
+var ai_bypass_timer := 0.0
+var passenger: Node3D = null
 
 
 func _ready() -> void:
@@ -83,6 +88,58 @@ func _ready() -> void:
 
 func apply_traffic_paint() -> void:
 	var body_mesh := find_child("Carroceria", true, false)
+	var cabin_mesh := find_child("Cabina", true, false)
+	var roll := randf()
+
+	# 28% Taxi amarillo de Bogota con letrero de techo.
+	if roll < 0.28:
+		if body_mesh is MeshInstance3D:
+			var taxi_mat := StandardMaterial3D.new()
+			taxi_mat.albedo_color = Color(0.96, 0.75, 0.06)
+			taxi_mat.roughness = 0.32
+			taxi_mat.metallic = 0.2
+			body_mesh.material_override = taxi_mat
+		var visual_root := get_node_or_null("visual")
+		if visual_root != null:
+			var sign_node := MeshInstance3D.new()
+			var sign_mesh := BoxMesh.new()
+			sign_mesh.size = Vector3(0.55, 0.16, 0.22)
+			var sign_mat := StandardMaterial3D.new()
+			sign_mat.albedo_color = Color(0.98, 0.88, 0.15)
+			sign_mat.emission_enabled = true
+			sign_mat.emission = Color(0.98, 0.85, 0.12)
+			sign_mat.emission_energy_multiplier = 1.4
+			sign_mesh.material = sign_mat
+			sign_node.mesh = sign_mesh
+			sign_node.position = Vector3(0.0, 1.43, -0.15)
+			visual_root.add_child(sign_node)
+		return
+
+	# 22% Camioneta / SUV (mas alta, resistente y con mas torque).
+	if roll < 0.50:
+		max_vehicle_health = 480.0
+		vehicle_health = 480.0
+		max_engine_force = 4300.0
+		var suv_colors: Array[Color] = [
+			Color(0.14, 0.15, 0.17),
+			Color(0.76, 0.78, 0.80),
+			Color(0.12, 0.22, 0.16),
+			Color(0.14, 0.20, 0.34),
+		]
+		var suv_mat := StandardMaterial3D.new()
+		suv_mat.albedo_color = suv_colors[randi() % suv_colors.size()]
+		suv_mat.roughness = 0.32
+		suv_mat.metallic = 0.35
+		if body_mesh is MeshInstance3D:
+			body_mesh.scale = Vector3(1.06, 1.25, 1.06)
+			body_mesh.material_override = suv_mat
+		if cabin_mesh is MeshInstance3D:
+			cabin_mesh.scale = Vector3(1.08, 1.28, 1.38)
+			cabin_mesh.position.y = 1.25
+			cabin_mesh.material_override = suv_mat
+		return
+
+	# 50% Sedan particular.
 	if body_mesh is MeshInstance3D:
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = TRAFFIC_COLORS[randi() % TRAFFIC_COLORS.size()]
@@ -145,12 +202,12 @@ func _process(delta: float) -> void:
 			headlights_root.visible = dn != null and dn.is_night
 
 	if engine_audio != null:
-		if driver != null and not is_disabled:
+		if (driver != null or passenger != null) and not is_disabled:
 			if not engine_audio.playing:
 				engine_audio.play()
 			var ratio := clampf(get_speed_kmh() / maxf(max_speed_kmh, 1.0), 0.0, 1.0)
-			var base_p := 1.15 if mass <= 500.0 else 0.72
-			var top_p := 2.65 if mass <= 500.0 else 1.95
+			var base_p := 1.15 if mass <= 500.0 else (0.52 if mass > 3000.0 else 0.72)
+			var top_p := 2.65 if mass <= 500.0 else (1.35 if mass > 3000.0 else 1.95)
 			engine_audio.pitch_scale = lerpf(engine_audio.pitch_scale, lerpf(base_p, top_p, ratio), 6.0 * delta)
 		elif engine_audio.playing:
 			engine_audio.stop()
@@ -158,7 +215,7 @@ func _process(delta: float) -> void:
 	if driver == null:
 		return
 
-	camera_pivot.global_position = global_position + Vector3(0.0, 1.6, 0.0)
+	camera_pivot.global_position = global_position + Vector3(0.0, camera_height, 0.0)
 
 	var forward_speed := linear_velocity.dot(global_basis.z)
 	var speed_kmh := absf(forward_speed) * 3.6
@@ -247,33 +304,68 @@ func _process_traffic_ai(delta: float) -> void:
 
 	var seg_dir := raw_target - prev_pos
 	seg_dir.y = 0.0
-	var lane_target := raw_target
-	if seg_dir.length_squared() > 1.0:
-		var seg_right := seg_dir.normalized().cross(Vector3.UP).normalized()
-		lane_target = raw_target + seg_right * 2.0
+	var seg_len := seg_dir.length()
+	var seg_fwd := seg_dir / seg_len if seg_len > 1.0 else Vector3.FORWARD
+	var seg_right := seg_fwd.cross(Vector3.UP).normalized()
+	var lane_end := raw_target + seg_right * ai_lane_offset
 
-	if global_position.distance_to(lane_target) < 5.5:
+	var dist_to_end := global_position.distance_to(lane_end)
+	var arrive_dist := 6.5 if mass > 3000.0 else 5.0
+	if dist_to_end < arrive_dist:
 		_pick_next_road_node()
 		return
 
-	var local_target := to_local(lane_target)
-	var desired_steer := clampf(atan2(local_target.x, maxf(local_target.z, 1.5)), -0.46, 0.46)
-	steering = move_toward(steering, desired_steer, 3.8 * delta)
-
-	if _check_obstacle_ahead():
-		engine_force = 0.0
-		brake = service_brake * 1.5
-		ai_stuck_timer += delta
-		if ai_stuck_timer > 5.0:
-			queue_free()
+	if ai_reverse_timer > 0.0:
+		ai_reverse_timer -= delta
+		steering = move_toward(steering, 0.42, 4.2 * delta)
+		engine_force = -reverse_force * 0.65
+		brake = 0.0
 		return
 
+	# Semaforo sincronizado en intersecciones (3+ salidas): alterna Norte-Sur y Este-Oeste cada 10s.
+	var is_panicking := ai_cruise_kmh > 60.0
+	var nbs_at_target: Array = road_neighbors[target_node_idx]
+	if not is_panicking and nbs_at_target.size() >= 3 and dist_to_end > 6.5 and dist_to_end < 14.5:
+		var ns_green := (int(Time.get_ticks_msec() / 10000) % 2) == 0
+		var going_ns := absf(seg_fwd.z) >= absf(seg_fwd.x)
+		if going_ns != ns_green:
+			engine_force = 0.0
+			brake = service_brake * 1.4
+			ai_stuck_timer = 0.0
+			return
+
+	# Punto guia proyectado sobre el carril derecho para no invadir contravia en curvas.
+	var along := clampf((global_position - prev_pos).dot(seg_fwd) + 10.0, 0.0, seg_len)
+	var steer_target := prev_pos + seg_fwd * along + seg_right * ai_lane_offset
+	var local_target := to_local(steer_target)
+	var max_ai_steer := low_speed_steer if mass > 3000.0 else 0.48
+	var desired_steer := clampf(atan2(local_target.x, maxf(local_target.z, 1.2)), -max_ai_steer, max_ai_steer)
+	steering = move_toward(steering, desired_steer, 4.6 * delta)
+
+	if ai_bypass_timer > 0.0:
+		ai_bypass_timer -= delta
+	elif _check_obstacle_ahead():
+		engine_force = 0.0
+		brake = service_brake * 1.8
+		ai_stuck_timer = 0.0
+		ai_yield_timer += delta
+		# Rompe deadlocks si dos carros se bloquean mutuamente mas de 4s.
+		if ai_yield_timer > 4.0:
+			ai_yield_timer = 0.0
+			if (get_instance_id() % 2) == 0:
+				ai_bypass_timer = 2.2
+			else:
+				ai_reverse_timer = 1.1
+		return
+	else:
+		ai_yield_timer = 0.0
+
 	var speed_kmh := get_speed_kmh()
-	var turn_slowdown := 1.0 - clampf(absf(desired_steer) * 1.35, 0.0, 0.62)
+	var turn_slowdown := 1.0 - clampf(absf(desired_steer) * 1.45, 0.0, 0.72)
 	var target_speed := ai_cruise_kmh * turn_slowdown
 
 	if speed_kmh < target_speed:
-		engine_force = max_engine_force * 0.48
+		engine_force = max_engine_force * 0.52
 		brake = 0.0
 	elif speed_kmh > target_speed + 4.0:
 		engine_force = 0.0
@@ -284,8 +376,9 @@ func _process_traffic_ai(delta: float) -> void:
 
 	if speed_kmh < 2.0:
 		ai_stuck_timer += delta
-		if ai_stuck_timer > 5.0:
-			queue_free()
+		if ai_stuck_timer > 2.2:
+			ai_stuck_timer = 0.0
+			ai_reverse_timer = 1.4
 	else:
 		ai_stuck_timer = 0.0
 
@@ -301,13 +394,21 @@ func _pick_next_road_node() -> void:
 		in_dir = in_dir.normalized()
 
 	var valid: Array = []
+	var straight: Array = []
 	for nb in nbs:
 		if nb == prev_node_idx:
 			continue
 		var p_next: Array = road_nodes[nb]
 		var out_dir := Vector2(p_next[0] - p_curr[0], p_next[1] - p_curr[1])
-		if out_dir.length_squared() > 0.01 and in_dir.dot(out_dir.normalized()) > -0.25:
-			valid.append(nb)
+		if out_dir.length_squared() > 0.01:
+			var d := in_dir.dot(out_dir.normalized())
+			if d > -0.25:
+				valid.append(nb)
+			if d > 0.55:
+				straight.append(nb)
+
+	if mass > 3000.0 and not straight.is_empty():
+		valid = straight
 
 	if valid.is_empty():
 		for nb in nbs:
@@ -323,22 +424,32 @@ func _pick_next_road_node() -> void:
 func _check_obstacle_ahead() -> bool:
 	var fwd := Vector3(global_basis.z.x, 0.0, global_basis.z.z).normalized()
 	var space := get_world_3d().direct_space_state
-	for x_off in [-0.65, 0.0, 0.65]:
-		var origin := to_global(Vector3(x_off, 0.85, 2.3))
-		var query := PhysicsRayQueryParameters3D.create(origin, origin + fwd * 8.0)
+	var bumper_z := 4.0 if mass > 3000.0 else 2.3
+	var sensor_dist := 12.0 if mass > 3000.0 else 10.0
+	for angle_deg in [-8.0, 0.0, 8.0]:
+		var ray_dir := fwd.rotated(Vector3.UP, deg_to_rad(angle_deg))
+		var origin := to_global(Vector3(0.0, 0.9, bumper_z))
+		var query := PhysicsRayQueryParameters3D.create(origin, origin + ray_dir * sensor_dist)
 		query.exclude = [get_rid()]
 		var hit := space.intersect_ray(query)
 		if hit.is_empty():
 			continue
 		var col = hit["collider"]
-		# Solo frena por vehiculos, peatones o el jugador; ignora casas y postes al llegar a esquinas.
-		if col is VehicleBody3D or col is CharacterBody3D:
+		# Solo frena por vehiculos, peatones o el jugador; ignora trafico en el carril contrario.
+		if col is VehicleBody3D:
+			var other_fwd := Vector3(col.global_basis.z.x, 0.0, col.global_basis.z.z).normalized()
+			var local_other := to_local(col.global_position)
+			if fwd.dot(other_fwd) < -0.5 and local_other.x > 1.2:
+				continue
+			return true
+		if col is CharacterBody3D:
 			if col.is_in_group("pedestrians") and col.has_method("alert_danger"):
 				col.alert_danger(global_position)
 			return true
 	return false
 
 func enter_vehicle(new_driver: Node3D) -> void:
+	var ws = get_tree().get_first_node_in_group("wanted_system")
 	if ai_active:
 		ai_active = false
 		remove_from_group("traffic_vehicles")
@@ -347,11 +458,11 @@ func enter_vehicle(new_driver: Node3D) -> void:
 		get_tree().current_scene.add_child(victim)
 		victim.global_position = _get_safe_exit_position() + Vector3(0.0, 0.15, 0.0)
 		victim.alert_danger(global_position)
-		var ws = get_tree().get_first_node_in_group("wanted_system")
-		if ws != null:
+		if ws != null and not (ws.wanted_level > 0 and ws.is_evading):
 			ws.report_crime(1)
-		
 
+	if ws != null and ws.has_method("on_vehicle_entered"):
+		ws.on_vehicle_entered(self)
 
 	driver = new_driver
 	headlights_override = -1
@@ -420,7 +531,7 @@ func _setup_headlights() -> void:
 
 
 func _sync_camera_behind_car() -> void:
-	camera_pivot.global_position = global_position + Vector3(0.0, 1.6, 0.0)
+	camera_pivot.global_position = global_position + Vector3(0.0, camera_height, 0.0)
 	var forward_flat := Vector3(global_basis.z.x, 0.0, global_basis.z.z).normalized()
 	if forward_flat.length_squared() > 0.001:
 		camera_pivot.rotation = Vector3(deg_to_rad(-12.0), atan2(-forward_flat.x, -forward_flat.z), 0.0)

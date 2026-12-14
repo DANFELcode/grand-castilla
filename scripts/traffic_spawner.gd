@@ -1,6 +1,7 @@
 extends Node
 
 const CAR_SCENE: PackedScene = preload("res://scenes/car.tscn")
+const SITP_BUS_SCENE: PackedScene = preload("res://scenes/sitp_bus.tscn")
 const ROAD_DATA_PATH := "res://data/castilla_roads.json"
 
 @export var max_traffic := 14
@@ -83,7 +84,9 @@ func _try_spawn_car() -> void:
 		if _is_too_close_to_vehicle(spawn_pos):
 			continue
 
-		var car := CAR_SCENE.instantiate()
+		var bus_count := get_tree().get_nodes_in_group("sitp_buses").size()
+		var spawn_bus := bus_count < 2 and randf() < 0.16
+		var car := SITP_BUS_SCENE.instantiate() if spawn_bus else CAR_SCENE.instantiate()
 		get_tree().current_scene.add_child(car)
 		car.global_position = spawn_pos
 		car.rotation = Vector3(0.0, atan2(dir.x, dir.z), 0.0)

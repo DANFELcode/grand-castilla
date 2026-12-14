@@ -72,23 +72,25 @@ func _physics_process(delta: float) -> void:
 		_process_patrol(delta)
 		return
 
-	var target_pos: Vector3 = player.global_position
-	var to_player := target_pos - global_position
-	to_player.y = 0.0
-	var dist := to_player.length()
-	var dir := to_player.normalized() if dist > 0.1 else Vector3.FORWARD
+	var evading: bool = wanted_system.is_evading
+	var target_pos: Vector3 = wanted_system.last_known_pos if evading else player.global_position
+	var to_target := target_pos - global_position
+	to_target.y = 0.0
+	var dist := to_target.length()
+	var dir := to_target.normalized() if dist > 0.1 else Vector3.FORWARD
 
 	if wall_steer_timer > 0.0:
 		wall_steer_timer -= delta
 		dir = wall_dir
 
-	var can_shoot := dist <= shoot_range and _has_line_of_sight(target_pos)
-	if can_shoot and dist <= 15.0:
+	var can_shoot := (not evading) and dist <= shoot_range and _has_line_of_sight(player.global_position)
+	if (can_shoot and dist <= 15.0) or (evading and dist <= 2.2):
 		velocity.x = move_toward(velocity.x, 0.0, 12.0 * delta)
 		velocity.z = move_toward(velocity.z, 0.0, 12.0 * delta)
 	else:
-		velocity.x = move_toward(velocity.x, dir.x * chase_speed, 12.0 * delta)
-		velocity.z = move_toward(velocity.z, dir.z * chase_speed, 12.0 * delta)
+		var move_spd := 3.6 if evading else chase_speed
+		velocity.x = move_toward(velocity.x, dir.x * move_spd, 12.0 * delta)
+		velocity.z = move_toward(velocity.z, dir.z * move_spd, 12.0 * delta)
 
 	move_and_slide()
 	_check_vehicle_impact(delta)
@@ -96,12 +98,12 @@ func _physics_process(delta: float) -> void:
 	if is_on_wall():
 		var wn := get_wall_normal()
 		var side := Vector3(-wn.z, 0.0, wn.x).normalized()
-		if side.dot(to_player) < 0.0:
+		if side.dot(to_target) < 0.0:
 			side = -side
 		wall_dir = side
 		wall_steer_timer = 0.9
 
-	var face_dir := to_player.normalized() if can_shoot else dir
+	var face_dir := to_target.normalized() if can_shoot else dir
 	if face_dir.length_squared() > 0.001:
 		visual.rotation.y = lerp_angle(visual.rotation.y, atan2(-face_dir.x, -face_dir.z), 10.0 * delta)
 
@@ -163,14 +165,21 @@ func _has_line_of_sight(target_pos: Vector3) -> bool:
 
 
 func _shoot_at_player() -> void:
+	if player == null:
+		return
+	# Si el jugador va como pasajero en un SITP con civiles, la policia no dispara al bus: lo embosca para evacuarlo.
+	if player.in_vehicle and player.current_vehicle != null and player.current_vehicle.passenger == player:
+		return
+
 	_spawn_muzzle_flash()
 	SoundFX.play_gunshot(global_position, false)
-	if randf() >= 0.65 or player == null:
+	if randf() >= 0.65:
 		return
 	if player.in_vehicle and player.current_vehicle != null and player.current_vehicle.has_method("take_damage"):
+		# En carro/bus la carroceria absorbe los disparos; solo en moto (sin techo) quedas expuesto.
 		player.current_vehicle.take_damage(10.0)
-		if randf() < 0.25 and player.has_method("take_damage"):
-			player.take_damage(3.0)
+		if player.current_vehicle.mass <= 500.0 and randf() < 0.35 and player.has_method("take_damage"):
+			player.take_damage(6.0)
 	elif player.has_method("take_damage"):
 		player.take_damage(10.0)
 
@@ -218,10 +227,11 @@ func _check_vehicle_impact(delta: float) -> void:
 		if speed_kmh < 8.0:
 			continue
 		var local_p: Vector3 = node.to_local(global_position)
+		var is_bus: bool = node.mass > 3000.0
 		var is_car: bool = node.mass > 500.0
-		var half_w := 1.40 if is_car else 0.85
-		var half_l := (2.65 if is_car else 1.55) + clampf(speed_ms * delta, 0.0, 0.8)
-		if absf(local_p.x) <= half_w and absf(local_p.z) <= half_l and absf(local_p.y) <= 1.8:
+		var half_w := 1.65 if is_bus else (1.40 if is_car else 0.85)
+		var half_l := (4.30 if is_bus else (2.65 if is_car else 1.55)) + clampf(speed_ms * delta, 0.0, 0.9)
+		if absf(local_p.x) <= half_w and absf(local_p.z) <= half_l and absf(local_p.y) <= 2.2:
 			hit_cooldown = 0.7
 			var hit_by_player: bool = node.driver != null
 			take_damage(100.0 if speed_kmh >= 25.0 else 40.0, node.global_position, hit_by_player)
