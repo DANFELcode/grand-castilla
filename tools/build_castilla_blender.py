@@ -17,8 +17,8 @@ ORIGIN_LON = -74.14220
 M_PER_DEG_LAT = 110574.0
 M_PER_DEG_LON = 111320.0 * math.cos(math.radians(ORIGIN_LAT))
 
-BOUNDS_X = (-330.0, 340.0)
-BOUNDS_Y = (-310.0, 330.0)
+BOUNDS_X = (-460.0, 340.0)
+BOUNDS_Y = (-440.0, 330.0)
 
 
 def to_xy(lat: float, lon: float) -> tuple[float, float]:

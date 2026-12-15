@@ -60,7 +60,7 @@ func _physics_process(delta: float) -> void:
 		queue_free()
 		return
 
-	if absf(global_position.x) > 345.0 or absf(global_position.z) > 335.0:
+	if global_position.x < -465.0 or global_position.x > 345.0 or global_position.z < -335.0 or global_position.z > 445.0:
 		var to_center := Vector3(-global_position.x, 0.0, -global_position.z)
 		if to_center.length_squared() > 1.0:
 			move_dir = to_center.normalized()

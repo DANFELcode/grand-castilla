@@ -11,8 +11,8 @@ ORIGIN_LON = -74.14220
 M_PER_DEG_LAT = 110574.0
 M_PER_DEG_LON = 111320.0 * math.cos(math.radians(ORIGIN_LAT))
 
-BOUNDS_X = (-310.0, 310.0)
-BOUNDS_Z = (-300.0, 300.0)
+BOUNDS_X = (-450.0, 320.0)
+BOUNDS_Z = (-320.0, 430.0)
 
 
 def to_godot_xz(lat: float, lon: float) -> tuple[float, float]:
@@ -33,6 +33,8 @@ def main() -> None:
     next_synth_id = -1
 
     drivable_types = {"primary", "secondary", "tertiary", "residential"}
+    minimap_types = {"primary", "secondary", "tertiary", "residential", "unclassified", "service", "living_street"}
+    minimap_segments: list[list[float]] = []
     road_count = 0
 
     def add_directed_edge(a: int, b: int) -> None:
@@ -43,10 +45,18 @@ def main() -> None:
             continue
         tags = e["tags"]
         hw = tags.get("highway", "")
-        if hw not in drivable_types:
-            continue
         nids = [nid for nid in e.get("nodes", []) if nid in raw_nodes]
         if len(nids) < 2:
+            continue
+
+        if hw in minimap_types:
+            for i in range(len(nids) - 1):
+                ax, az = raw_nodes[nids[i]]
+                bx, bz = raw_nodes[nids[i + 1]]
+                if (-510.0 <= ax <= 410.0 and -400.0 <= az <= 500.0) or (-510.0 <= bx <= 410.0 and -400.0 <= bz <= 500.0):
+                    minimap_segments.append([ax, az, bx, bz])
+
+        if hw not in drivable_types:
             continue
 
         is_roundabout = tags.get("junction") == "roundabout"
@@ -103,9 +113,9 @@ def main() -> None:
 
     os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)
     with open(OUT_PATH, "w", encoding="utf-8") as f:
-        json.dump({"nodes": nodes_list, "neighbors": neighbors_list}, f)
+        json.dump({"nodes": nodes_list, "neighbors": neighbors_list, "minimap_segments": minimap_segments}, f)
 
-    print(f"Exported directed road graph: {len(nodes_list)} nodes from {road_count} ways -> {OUT_PATH}")
+    print(f"Exported directed road graph: {len(nodes_list)} nodes, {len(minimap_segments)} minimap segs -> {OUT_PATH}")
 
 
 if __name__ == "__main__":

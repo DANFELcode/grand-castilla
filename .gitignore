@@ -8,3 +8,5 @@
 # Exported builds
 exports/
 *.tmp
+
+assets/characters/*_raw/

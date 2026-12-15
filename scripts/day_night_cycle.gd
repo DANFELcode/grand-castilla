@@ -16,6 +16,7 @@ func _ready() -> void:
 	add_to_group("day_night")
 	time_of_day = start_hour
 	_spawn_street_lights()
+	_spawn_landmark_signs()
 	_update_lighting()
 
 
@@ -58,6 +59,10 @@ func _update_lighting() -> void:
 			var night_horizon := Color(0.18, 0.22, 0.34)
 			var horizon := night_horizon.lerp(day_horizon, day_factor).lerp(dusk_horizon, sunset_factor * 0.85)
 			sky_mat.sky_horizon_color = horizon
+			env.fog_enabled = true
+			env.fog_light_color = horizon
+			env.fog_density = 0.0022
+			env.fog_sky_affect = 0.35
 			sky_mat.ground_horizon_color = horizon
 
 	var should_light_poles := elev < 0.12
@@ -105,3 +110,22 @@ func _spawn_street_lights() -> void:
 		lamps_container.add_child(omni)
 
 	lamps_container.visible = false
+
+
+func _spawn_landmark_signs() -> void:
+	var signs: Array[Dictionary] = [
+		{"text": "CAI CASTILLA\nPOLICIA NACIONAL", "pos": Vector3(121.0, 5.4, -76.0), "color": Color(0.20, 0.92, 0.38)},
+		{"text": "PARQUE DE CASTILLA", "pos": Vector3(45.0, 5.2, -35.0), "color": Color(0.95, 0.96, 0.92)},
+		{"text": "CARULLA CASTILLA", "pos": Vector3(185.0, 8.2, -95.0), "color": Color(0.28, 0.88, 0.32)},
+		{"text": "PARQUE CALLE 7C / 7D\n(TERRITORIO LOS URBANOS)", "pos": Vector3(-245.0, 5.2, 235.0), "color": Color(1.0, 0.72, 0.22)},
+	]
+	for s in signs:
+		var lbl := Label3D.new()
+		lbl.text = String(s["text"])
+		lbl.font_size = 72
+		lbl.outline_size = 16
+		lbl.modulate = s["color"]
+		lbl.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+		lbl.no_depth_test = false
+		lbl.position = s["pos"]
+		add_child(lbl)

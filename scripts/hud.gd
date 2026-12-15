@@ -24,6 +24,11 @@ func _ready() -> void:
 
 
 func _setup_minimap_and_money() -> void:
+	ammo_label.offset_left = -360.0
+	ammo_label.offset_right = -24.0
+	wanted_label.offset_left = -360.0
+	wanted_label.offset_right = -24.0
+
 	minimap = Control.new()
 	minimap.set_script(MINIMAP_SCRIPT)
 	minimap.anchor_top = 1.0

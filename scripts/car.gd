@@ -27,6 +27,8 @@ const TRAFFIC_COLORS: Array[Color] = [
 @export var max_vehicle_health := 350.0
 var vehicle_health := 350.0
 var is_disabled := false
+var is_exploded := false
+var fire_timer := 0.0
 var smoke_timer := 0.0
 
 @onready var wheel_fl: VehicleWheel3D = $WheelFL
@@ -190,10 +192,15 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
-	if vehicle_health < max_vehicle_health * 0.5:
+	if is_disabled and not is_exploded:
+		fire_timer -= delta
+		if fire_timer <= 0.0:
+			_explode()
+
+	if vehicle_health < max_vehicle_health * 0.5 and not is_exploded:
 		smoke_timer -= delta
 		if smoke_timer <= 0.0:
-			smoke_timer = 0.14 if is_disabled else 0.26
+			smoke_timer = 0.11 if is_disabled else 0.26
 			_spawn_engine_smoke()
 
 	if headlights_root != null and (driver != null or ai_active):
@@ -549,7 +556,13 @@ func _get_safe_exit_position() -> Vector3:
 
 
 func take_damage(amount: float) -> void:
+	if is_exploded:
+		return
 	if is_disabled:
+		# Disparar a un vehiculo ya en llamas acelera la explosion.
+		fire_timer -= maxf(0.45, amount * 0.08)
+		if fire_timer <= 0.0:
+			_explode()
 		return
 	vehicle_health = maxf(0.0, vehicle_health - amount)
 
@@ -562,6 +575,7 @@ func take_damage(amount: float) -> void:
 
 	if vehicle_health <= 0.0:
 		is_disabled = true
+		fire_timer = 7.0
 		engine_force = 0.0
 		if ai_active:
 			ai_active = false
@@ -570,6 +584,79 @@ func take_damage(amount: float) -> void:
 			get_tree().current_scene.add_child(victim)
 			victim.global_position = _get_safe_exit_position() + Vector3(0.0, 0.15, 0.0)
 			victim.alert_danger(global_position)
+
+
+func _explode() -> void:
+	if is_exploded:
+		return
+	is_exploded = true
+	is_disabled = true
+	engine_force = 0.0
+	brake = parking_brake
+	SoundFX.play_explosion(global_position)
+	apply_central_impulse(Vector3(randf_range(-1.5, 1.5), 4.5, randf_range(-1.5, 1.5)) * mass)
+
+	# Ennegrece la carroceria tras la explosion.
+	var burnt_mat := StandardMaterial3D.new()
+	burnt_mat.albedo_color = Color(0.07, 0.07, 0.07)
+	burnt_mat.roughness = 0.95
+	for child in find_children("*", "MeshInstance3D", true, false):
+		if child is MeshInstance3D:
+			child.material_override = burnt_mat
+
+	# Bola de fuego expansiva.
+	var boom := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 1.1
+	sphere.height = 2.2
+	var bmat := StandardMaterial3D.new()
+	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bmat.albedo_color = Color(1.0, 0.48, 0.08)
+	sphere.material = bmat
+	boom.mesh = sphere
+	get_tree().current_scene.add_child(boom)
+	boom.global_position = global_position + Vector3(0.0, 1.2, 0.0)
+	var tw := create_tween()
+	tw.tween_property(boom, "scale", Vector3.ONE * 5.2, 0.35)
+	tw.tween_property(boom, "scale", Vector3.ONE * 0.1, 0.30)
+	tw.finished.connect(boom.queue_free)
+
+	# Mata a quien siga adentro y dana a peatones/policias cercanos.
+	if driver != null and driver.has_method("take_damage"):
+		driver.take_damage(200.0)
+	if passenger != null and passenger.has_method("take_damage"):
+		passenger.take_damage(200.0)
+	for grp in ["pedestrians", "police"]:
+		for n in get_tree().get_nodes_in_group(grp):
+			if n is Node3D and n.global_position.distance_to(global_position) < 11.0 and n.has_method("take_damage"):
+				n.take_damage(150.0, global_position, false)
+
+	# Dano al jugador a pie segun distancia (muerte instantanea muy cerca, dano gradual mas lejos).
+	var root := get_tree().current_scene
+	var p = root.find_child("Player", true, false) if root != null else null
+	if p != null and not p.in_vehicle:
+		var p_dist: float = p.global_position.distance_to(global_position)
+		if p_dist < 5.5:
+			p.take_damage(150.0)
+		elif p_dist < 12.0:
+			var blast_dmg := lerpf(90.0, 20.0, (p_dist - 5.5) / 6.5)
+			p.take_damage(blast_dmg)
+			var away: Vector3 = (p.global_position - global_position).normalized()
+			p.velocity = Vector3(away.x, 0.35, away.z).normalized() * 10.0
+
+	# Reaccion en cadena con otros vehiculos cercanos (incluyendo el tuyo si esta pegado).
+	for v in get_tree().get_nodes_in_group("vehicles"):
+		if v == self or not (v is Node3D) or v.is_exploded:
+			continue
+		var v_dist: float = v.global_position.distance_to(global_position)
+		if v_dist < 6.5:
+			var target_v = v
+			get_tree().create_timer(0.28).timeout.connect(func():
+				if is_instance_valid(target_v) and not target_v.is_exploded:
+					target_v._explode()
+			)
+		elif v_dist < 11.0 and v.has_method("take_damage"):
+			v.take_damage(180.0)
 
 
 func _spawn_engine_smoke() -> void:

@@ -177,8 +177,9 @@ func _shoot_at_player() -> void:
 		return
 	if player.in_vehicle and player.current_vehicle != null and player.current_vehicle.has_method("take_damage"):
 		# En carro/bus la carroceria absorbe los disparos; solo en moto (sin techo) quedas expuesto.
+		var is_moto: bool = player.current_vehicle.mass <= 500.0
 		player.current_vehicle.take_damage(10.0)
-		if player.current_vehicle.mass <= 500.0 and randf() < 0.35 and player.has_method("take_damage"):
+		if is_moto and player.in_vehicle and randf() < 0.35 and player.has_method("take_damage"):
 			player.take_damage(6.0)
 	elif player.has_method("take_damage"):
 		player.take_damage(10.0)

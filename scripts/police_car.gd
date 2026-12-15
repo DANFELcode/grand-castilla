@@ -334,8 +334,9 @@ func _copilot_shoot() -> void:
 	if randf() >= 0.55:
 		return
 	if target_player.in_vehicle and target_player.current_vehicle != null and target_player.current_vehicle.has_method("take_damage"):
+		var is_moto: bool = target_player.current_vehicle.mass <= 500.0
 		target_player.current_vehicle.take_damage(10.0)
-		if target_player.current_vehicle.mass <= 500.0 and randf() < 0.30 and target_player.has_method("take_damage"):
+		if is_moto and target_player.in_vehicle and randf() < 0.30 and target_player.has_method("take_damage"):
 			target_player.take_damage(5.0)
 	elif target_player.has_method("take_damage"):
 		target_player.take_damage(8.0)

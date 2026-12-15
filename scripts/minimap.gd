@@ -25,6 +25,11 @@ func _load_roads() -> void:
 		return
 	var nodes: Array = parsed.get("nodes", [])
 	var neighbors: Array = parsed.get("neighbors", [])
+	var map_segs: Array = parsed.get("minimap_segments", [])
+	if not map_segs.is_empty():
+		for s in map_segs:
+			road_segments.append([Vector2(float(s[0]), float(s[1])), Vector2(float(s[2]), float(s[3]))])
+		return
 	var seen: Dictionary = {}
 	for i in range(nodes.size()):
 		var p0: Array = nodes[i]
@@ -46,9 +51,9 @@ func _process(_delta: float) -> void:
 
 func _world_to_radar(world_xz: Vector2, origin_xz: Vector2, cam_yaw: float, center: Vector2, scale_px: float) -> Vector2:
 	var rel := world_xz - origin_xz
-	# Rota el mapa segun la direccion de la camara para que "arriba" en el radar sea hacia donde miras.
-	var c := cos(cam_yaw)
-	var s := sin(cam_yaw)
+	# Rota el mapa con -cam_yaw para que "arriba" (-Y en pantalla) coincida siempre con la direccion de la camara.
+	var c := cos(-cam_yaw)
+	var s := sin(-cam_yaw)
 	var rx := rel.x * c - rel.y * s
 	var ry := rel.x * s + rel.y * c
 	return center + Vector2(rx, ry) * scale_px

@@ -1,5 +1,7 @@
 extends CharacterBody3D
 
+const STIVEN_MODEL_PATH := "res://assets/characters/stiven.glb"
+
 @export var walk_speed := 4.5
 @export var sprint_speed := 8.0
 @export var aim_speed := 2.8
@@ -103,10 +105,14 @@ var vehicle_hit_cooldown := 0.0
 
 var in_vehicle := false
 var current_vehicle = null
+var stiven_model: Node3D = null
+var stiven_anim: AnimationPlayer = null
+var gun_attached_to_hand := false
 
 
 func _ready() -> void:
 	health = max_health
+	_setup_stiven_model()
 	_equip_weapon(0)
 	spring_arm.add_excluded_object(get_rid())
 	camera.make_current()
@@ -189,8 +195,9 @@ func _physics_process(delta: float) -> void:
 		if Input.is_action_pressed("shoot"):
 			_try_shoot()
 
-	arma.position.z = lerpf(arma.position.z, -0.42, 16.0 * delta)
-	var target_gun_pitch := deg_to_rad(-35.0) if is_reloading else 0.0
+	arma.position.z = lerpf(arma.position.z, -0.02 if gun_attached_to_hand else -0.42, 16.0 * delta)
+	var base_gun_pitch := deg_to_rad(-90.0) if gun_attached_to_hand else 0.0
+	var target_gun_pitch := base_gun_pitch + (deg_to_rad(-35.0) if is_reloading else 0.0)
 	arma.rotation.x = lerpf(arma.rotation.x, target_gun_pitch, 12.0 * delta)
 
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_backward")
@@ -226,6 +233,7 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 	_check_vehicle_impact(delta)
+	_update_stiven_animation(is_aiming)
 
 
 func _update_combat_timers(delta: float) -> void:
@@ -335,7 +343,7 @@ func _try_shoot() -> void:
 	fire_cooldown = fire_rate
 	var w: Dictionary = weapons[current_weapon_idx]
 	SoundFX.play_gunshot(global_position, true, float(w["pitch"]))
-	arma.position.z = -0.30 if int(w["pellets"]) > 1 else -0.34
+	arma.position.z = (-0.06 if int(w["pellets"]) > 1 else -0.04) if gun_attached_to_hand else (-0.30 if int(w["pellets"]) > 1 else -0.34)
 	camera_pivot.rotation.x = clampf(camera_pivot.rotation.x + deg_to_rad(float(w["recoil"])), deg_to_rad(-65.0), deg_to_rad(45.0))
 
 	var active_cam: Camera3D = current_vehicle.camera if (in_vehicle and current_vehicle != null) else camera
@@ -453,7 +461,7 @@ func _try_enter_nearest_vehicle() -> bool:
 	var nearest = null
 	var best_dist := enter_vehicle_range
 	for node in get_tree().get_nodes_in_group("vehicles"):
-		if node is Node3D:
+		if node is Node3D and not node.is_exploded:
 			var limit := 5.5 if node.is_in_group("sitp_buses") else enter_vehicle_range
 			var dist := global_position.distance_to(node.global_position)
 			if dist < limit and dist < best_dist + 2.5:
@@ -480,6 +488,73 @@ func _try_board_sitp_as_passenger() -> bool:
 		nearest.enter_as_passenger(self)
 		return true
 	return false
+
+
+func _setup_stiven_model() -> void:
+	if not ResourceLoader.exists(STIVEN_MODEL_PATH):
+		return
+	var scene: PackedScene = load(STIVEN_MODEL_PATH)
+	if scene == null:
+		return
+	stiven_model = scene.instantiate()
+	# Mixamo mira hacia +Z al importar en Godot; rotar 180 grados lo alinea con -Z (frente del jugador).
+	stiven_model.rotation.y = PI
+	visual.add_child(stiven_model)
+
+	var old_body := visual.get_node_or_null("Cuerpo")
+	if old_body != null:
+		old_body.visible = false
+	var old_visor := visual.get_node_or_null("Visor")
+	if old_visor != null:
+		old_visor.visible = false
+
+	stiven_anim = stiven_model.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if stiven_anim != null:
+		for loop_name in ["idle", "walk", "run", "aim"]:
+			if stiven_anim.has_animation(loop_name):
+				stiven_anim.get_animation(loop_name).loop_mode = Animation.LOOP_LINEAR
+		if stiven_anim.has_animation("idle"):
+			stiven_anim.play("idle")
+
+	# Engancha el arma al hueso de la mano derecha de Stiven con BoneAttachment3D.
+	var skel := stiven_model.find_child("Skeleton3D", true, false) as Skeleton3D
+	if skel != null and arma != null:
+		var hand_bone := ""
+		for i in range(skel.get_bone_count()):
+			var bname := skel.get_bone_name(i)
+			if bname.ends_with("RightHand"):
+				hand_bone = bname
+				break
+		if hand_bone != "":
+			var attach := BoneAttachment3D.new()
+			attach.bone_name = hand_bone
+			skel.add_child(attach)
+			arma.get_parent().remove_child(arma)
+			attach.add_child(arma)
+			arma.position = Vector3(0.02, 0.10, -0.02)
+			arma.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+			gun_attached_to_hand = true
+
+
+func _update_stiven_animation(is_aiming: bool) -> void:
+	if stiven_anim == null:
+		return
+	var horiz_speed := Vector2(velocity.x, velocity.z).length()
+	var target := "idle"
+	if not is_on_floor():
+		target = "jump"
+	elif is_aiming:
+		target = "aim"
+	elif horiz_speed > 5.8:
+		target = "run"
+	elif horiz_speed > 0.35:
+		target = "walk"
+	if stiven_anim.has_animation(target) and stiven_anim.current_animation != target:
+		if target == "jump":
+			stiven_anim.play("jump", 0.10, 1.35)
+			stiven_anim.seek(0.38, true)
+		else:
+			stiven_anim.play(target, 0.18, 1.0)
 
 
 func _get_safe_side_offset(desired_offset: float) -> float:

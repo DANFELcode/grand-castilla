@@ -3,6 +3,7 @@ extends Node
 const MIX_RATE := 22050
 
 var gunshot_stream: AudioStreamWAV
+var explosion_stream: AudioStreamWAV
 var reload_stream: AudioStreamWAV
 var engine_stream: AudioStreamWAV
 var siren_stream: AudioStreamWAV
@@ -12,6 +13,7 @@ var ambient_player: AudioStreamPlayer
 
 func _ready() -> void:
 	gunshot_stream = _build_gunshot()
+	explosion_stream = _build_explosion()
 	reload_stream = _build_reload()
 	engine_stream = _build_engine_loop()
 	siren_stream = _build_siren_loop()
@@ -60,6 +62,22 @@ func play_reload() -> void:
 	p.play()
 
 
+func play_explosion(pos: Vector3) -> void:
+	var p3d := AudioStreamPlayer3D.new()
+	p3d.stream = explosion_stream
+	p3d.volume_db = 4.0
+	p3d.max_distance = 130.0
+	p3d.unit_size = 18.0
+	var root := get_tree().current_scene
+	if root == null:
+		p3d.queue_free()
+		return
+	root.add_child(p3d)
+	p3d.global_position = pos
+	p3d.finished.connect(p3d.queue_free)
+	p3d.play()
+
+
 func _make_wav(samples: PackedFloat32Array, loop: bool = false) -> AudioStreamWAV:
 	var n := samples.size()
 	var data := PackedByteArray()
@@ -94,6 +112,22 @@ func _build_gunshot() -> AudioStreamWAV:
 		lp = lerpf(lp, noise, 0.35)
 		var crack := (noise * 0.45 + lp * 0.55) * env * 0.85
 		samples[i] = clampf((boom + crack) * 0.9, -1.0, 1.0)
+	return _make_wav(samples, false)
+
+
+func _build_explosion() -> AudioStreamWAV:
+	var dur := 1.1
+	var n := int(MIX_RATE * dur)
+	var samples := PackedFloat32Array()
+	samples.resize(n)
+	var lp := 0.0
+	for i in range(n):
+		var t := float(i) / float(MIX_RATE)
+		var env := exp(-t * 3.8)
+		var sub := sin(TAU * (62.0 * exp(-t * 3.0)) * t) * exp(-t * 4.5) * 0.85
+		lp = lerpf(lp, randf_range(-1.0, 1.0), 0.14)
+		var rumble := lp * env * 0.95
+		samples[i] = clampf((sub + rumble) * 0.95, -1.0, 1.0)
 	return _make_wav(samples, false)
 
 
