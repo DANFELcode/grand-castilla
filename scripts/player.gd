@@ -42,8 +42,27 @@ var health := 100.0
 var money: int = 50000
 var weapons: Array[Dictionary] = [
 	{
+		"name": "PUNOS",
+		"is_melee": true,
+		"damage": 14.0,
+		"fire_rate": 0.65,
+		"mag_size": 0,
+		"ammo": 0,
+		"reserve": 0,
+		"reload_time": 0.0,
+		"range": 2.3,
+		"pellets": 1,
+		"spread": 0.0,
+		"recoil": 0.0,
+		"pitch": 1.0,
+		"drive_by": false,
+		"scale": Vector3.ONE,
+		"color": Color.WHITE,
+	},
+	{
 		"name": "PISTOLA",
-		"damage": 32.0,
+		"is_melee": false,
+		"damage": 38.0,
 		"fire_rate": 0.22,
 		"mag_size": 12,
 		"ammo": 12,
@@ -102,12 +121,15 @@ var is_reloading := false
 var hitmarker_timer := 0.0
 var aim_cop_cooldown := 0.0
 var vehicle_hit_cooldown := 0.0
+var punch_anim_timer := 0.0
 
 var in_vehicle := false
 var current_vehicle = null
 var stiven_model: Node3D = null
 var stiven_anim: AnimationPlayer = null
 var gun_attached_to_hand := false
+var hand_inv_scale := 1.0
+var weapon_models: Dictionary = {}
 
 
 func _ready() -> void:
@@ -132,6 +154,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_equip_weapon(1)
 		elif event.physical_keycode == KEY_3:
 			_equip_weapon(2)
+		elif event.physical_keycode == KEY_4:
+			_equip_weapon(3)
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_cycle_weapon(1)
@@ -171,8 +195,11 @@ func _physics_process(delta: float) -> void:
 	_update_combat_timers(delta)
 
 	if in_vehicle:
-		var drive_aiming := Input.is_action_pressed("aim")
+		var drive_aiming := Input.is_action_pressed("aim") and not _is_melee_weapon()
 		crosshair.visible = drive_aiming
+		if current_vehicle != null and current_vehicle.mass <= 500.0:
+			arma.visible = drive_aiming
+			_update_moto_aim_arm(drive_aiming)
 		if drive_aiming:
 			_check_aiming_at_police()
 			if Input.is_action_pressed("shoot"):
@@ -186,17 +213,21 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed("jump") and is_on_floor():
 		velocity.y = jump_velocity
 
-	var is_aiming := Input.is_action_pressed("aim")
-	arma.visible = is_aiming
+	var is_melee := _is_melee_weapon()
+	var is_aiming := Input.is_action_pressed("aim") and not is_melee
+	arma.visible = not is_melee
 	crosshair.visible = is_aiming
 
-	if is_aiming:
+	if is_melee:
+		if Input.is_action_just_pressed("shoot"):
+			_try_punch()
+	elif is_aiming:
 		_check_aiming_at_police()
 		if Input.is_action_pressed("shoot"):
 			_try_shoot()
 
-	arma.position.z = lerpf(arma.position.z, -0.02 if gun_attached_to_hand else -0.42, 16.0 * delta)
-	var base_gun_pitch := deg_to_rad(-90.0) if gun_attached_to_hand else 0.0
+	arma.position.z = lerpf(arma.position.z, (0.02 * hand_inv_scale) if gun_attached_to_hand else -0.42, 16.0 * delta)
+	var base_gun_pitch := deg_to_rad(90.0) if gun_attached_to_hand else 0.0
 	var target_gun_pitch := base_gun_pitch + (deg_to_rad(-35.0) if is_reloading else 0.0)
 	arma.rotation.x = lerpf(arma.rotation.x, target_gun_pitch, 12.0 * delta)
 
@@ -237,6 +268,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _update_combat_timers(delta: float) -> void:
+	if punch_anim_timer > 0.0:
+		punch_anim_timer -= delta
 	if vehicle_hit_cooldown > 0.0:
 		vehicle_hit_cooldown -= delta
 	if aim_cop_cooldown > 0.0:
@@ -281,12 +314,19 @@ func _equip_weapon(idx: int) -> void:
 	is_reloading = false
 	reload_timer = 0.0
 	if arma != null:
-		arma.scale = w["scale"]
-		var wmat := StandardMaterial3D.new()
-		wmat.albedo_color = w["color"]
-		wmat.roughness = 0.45
-		wmat.metallic = 0.4
-		arma.material_override = wmat
+		if weapon_models.is_empty():
+			arma.scale = w["scale"]
+			var wmat := StandardMaterial3D.new()
+			wmat.albedo_color = w["color"]
+			wmat.roughness = 0.45
+			wmat.metallic = 0.4
+			arma.material_override = wmat
+		else:
+			arma.scale = Vector3.ONE * hand_inv_scale
+			for k in weapon_models.keys():
+				var m: Node3D = weapon_models[k]
+				if is_instance_valid(m):
+					m.visible = (k == idx)
 
 
 func _cycle_weapon(step: int) -> void:
@@ -300,6 +340,40 @@ func _cycle_weapon(step: int) -> void:
 
 func get_weapon_name() -> String:
 	return String(weapons[current_weapon_idx]["name"])
+
+
+func _is_melee_weapon() -> bool:
+	return bool(weapons[current_weapon_idx].get("is_melee", false))
+
+
+func _try_punch() -> void:
+	if fire_cooldown > 0.0:
+		return
+	fire_cooldown = fire_rate
+	punch_anim_timer = 0.62
+	visual.rotation.y = camera_pivot.rotation.y
+	if stiven_anim != null and stiven_anim.has_animation("punch"):
+		stiven_anim.stop()
+		stiven_anim.play("punch", 0.08, 1.35)
+
+	var fwd := Vector3(-sin(camera_pivot.rotation.y), 0.0, -cos(camera_pivot.rotation.y)).normalized()
+	var hit_any := false
+	for grp in ["pedestrians", "police", "vehicles"]:
+		for node in get_tree().get_nodes_in_group(grp):
+			if not (node is Node3D):
+				continue
+			var to_n: Vector3 = node.global_position - global_position
+			to_n.y = 0.0
+			var dist := to_n.length()
+			var max_r := 3.0 if grp == "vehicles" else weapon_range
+			if dist <= max_r and (dist < 0.5 or fwd.dot(to_n.normalized()) > 0.25):
+				if node.has_method("take_damage"):
+					node.take_damage(5.0 if grp == "vehicles" else weapon_damage)
+					hit_any = true
+					break
+		if hit_any:
+			break
+	SoundFX.play_punch(hit_any)
 
 
 func _start_reload() -> void:
@@ -329,6 +403,10 @@ func _check_aiming_at_police() -> void:
 			if ws != null and ws.wanted_level == 0:
 				ws.report_crime(1)
 				aim_cop_cooldown = 3.0
+		elif col is Node3D and col.is_in_group("pedestrians") and not col.is_in_group("gang_urbanos"):
+			if col.global_position.distance_to(global_position) < 20.0 and col.has_method("alert_danger"):
+				col.alert_danger(global_position)
+				aim_cop_cooldown = 0.25
 
 
 func _try_shoot() -> void:
@@ -439,13 +517,29 @@ func on_enter_vehicle() -> void:
 	velocity = Vector3.ZERO
 	arma.visible = false
 	crosshair.visible = false
-	visual.visible = false
 	collision_shape.set_deferred("disabled", true)
 	if not bool(weapons[current_weapon_idx]["drive_by"]):
 		_equip_weapon(1)
+	if current_vehicle != null and current_vehicle.mass <= 500.0 and stiven_model != null:
+		var moto_vis: Node3D = current_vehicle.get_node_or_null("Visual")
+		if moto_vis != null:
+			visual.visible = false
+			stiven_model.get_parent().remove_child(stiven_model)
+			moto_vis.add_child(stiven_model)
+			stiven_model.position = Vector3(0.0, 0.24, -0.26)
+			stiven_model.rotation_degrees = Vector3(12.0, 0.0, 0.0)
+			_set_moto_rider_pose(true)
+			return
+	visual.visible = false
 
 
 func on_exit_vehicle(spawn_pos: Vector3, face_yaw: float) -> void:
+	if stiven_model != null and stiven_model.get_parent() != visual:
+		_set_moto_rider_pose(false)
+		stiven_model.get_parent().remove_child(stiven_model)
+		visual.add_child(stiven_model)
+		stiven_model.position = Vector3.ZERO
+		stiven_model.rotation = Vector3(0.0, PI, 0.0)
 	current_vehicle = null
 	global_position = spawn_pos
 	velocity = Vector3.ZERO
@@ -529,15 +623,108 @@ func _setup_stiven_model() -> void:
 			var attach := BoneAttachment3D.new()
 			attach.bone_name = hand_bone
 			skel.add_child(attach)
+			var skel_s := skel.global_basis.get_scale().x
+			hand_inv_scale = 1.0 / maxf(skel_s, 0.001)
 			arma.get_parent().remove_child(arma)
 			attach.add_child(arma)
-			arma.position = Vector3(0.02, 0.10, -0.02)
-			arma.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+			arma.scale = Vector3.ONE * hand_inv_scale
+			arma.position = Vector3(0.0, 0.05, 0.02) * hand_inv_scale
+			arma.rotation_degrees = Vector3(90.0, 0.0, -90.0)
 			gun_attached_to_hand = true
+			_setup_weapon_models()
+
+
+func _set_moto_rider_pose(riding: bool) -> void:
+	if stiven_model == null:
+		return
+	var skel := stiven_model.find_child("Skeleton3D", true, false) as Skeleton3D
+	if skel == null:
+		return
+	if not riding:
+		skel.reset_bone_poses()
+		if stiven_anim != null and stiven_anim.has_animation("idle"):
+			stiven_anim.play("idle")
+		return
+	if stiven_anim != null:
+		stiven_anim.stop()
+	skel.reset_bone_poses()
+	# Ejes locales reales del rig Mixamo en stiven.glb (+Z frente, +Y arriba).
+	var bone_rots := {
+		"Hips": Vector3(6.0, 0.0, 0.0),
+		"Spine": Vector3(16.0, 0.0, 0.0),
+		"Spine1": Vector3(14.0, 0.0, 0.0),
+		"Head": Vector3(-28.0, 0.0, 0.0),
+		"LeftUpLeg": Vector3(72.0, 0.0, 16.0),
+		"RightUpLeg": Vector3(72.0, 0.0, -16.0),
+		"LeftLeg": Vector3(-86.0, 0.0, 0.0),
+		"RightLeg": Vector3(-86.0, 0.0, 0.0),
+		"LeftArm": Vector3(36.0, 0.0, 62.0),
+		"RightArm": Vector3(36.0, 0.0, -62.0),
+		"LeftForeArm": Vector3(10.0, 0.0, 14.0),
+		"RightForeArm": Vector3(10.0, 0.0, -14.0),
+	}
+	for i in range(skel.get_bone_count()):
+		var bname := skel.get_bone_name(i)
+		var clean := bname.get_slice(":", 1) if ":" in bname else bname
+		if "_" in clean:
+			clean = clean.get_slice("_", clean.get_slice_count("_") - 1)
+		if bone_rots.has(clean):
+			var deg: Vector3 = bone_rots[clean]
+			var q := Quaternion.from_euler(Vector3(deg_to_rad(deg.x), deg_to_rad(deg.y), deg_to_rad(deg.z)))
+			skel.set_bone_pose_rotation(i, skel.get_bone_rest(i).basis.get_rotation_quaternion() * q)
+
+
+func _update_moto_aim_arm(is_aiming: bool) -> void:
+	if stiven_model == null:
+		return
+	var skel := stiven_model.find_child("Skeleton3D", true, false) as Skeleton3D
+	if skel == null:
+		return
+	var arm_deg := Vector3(12.0, 0.0, -78.0) if is_aiming else Vector3(36.0, 0.0, -62.0)
+	var fore_deg := Vector3(0.0, 0.0, 0.0) if is_aiming else Vector3(10.0, 0.0, -14.0)
+	for i in range(skel.get_bone_count()):
+		var bname := skel.get_bone_name(i)
+		var clean := bname.get_slice(":", 1) if ":" in bname else bname
+		if "_" in clean:
+			clean = clean.get_slice("_", clean.get_slice_count("_") - 1)
+		if clean == "RightArm":
+			var q := Quaternion.from_euler(Vector3(deg_to_rad(arm_deg.x), deg_to_rad(arm_deg.y), deg_to_rad(arm_deg.z)))
+			skel.set_bone_pose_rotation(i, skel.get_bone_rest(i).basis.get_rotation_quaternion() * q)
+		elif clean == "RightForeArm":
+			var q2 := Quaternion.from_euler(Vector3(deg_to_rad(fore_deg.x), deg_to_rad(fore_deg.y), deg_to_rad(fore_deg.z)))
+			skel.set_bone_pose_rotation(i, skel.get_bone_rest(i).basis.get_rotation_quaternion() * q2)
+
+
+func _setup_weapon_models() -> void:
+	if arma == null:
+		return
+	var specs := {
+		1: {"path": "res://assets/weapons/pistol.glb", "rot": Vector3(0.0, 0.0, 0.0), "pos": Vector3(0.0, 0.03, 0.04)},
+		2: {"path": "res://assets/weapons/smg.glb", "rot": Vector3(0.0, 180.0, 0.0), "pos": Vector3(0.0, 0.04, 0.02)},
+		3: {"path": "res://assets/weapons/shotgun.glb", "rot": Vector3(0.0, 0.0, 0.0), "pos": Vector3(0.0, 0.02, -0.06)},
+	}
+	var loaded_any := false
+	for k in specs.keys():
+		var s: Dictionary = specs[k]
+		var p: String = s["path"]
+		if ResourceLoader.exists(p):
+			var sc: PackedScene = load(p)
+			if sc != null:
+				var inst: Node3D = sc.instantiate()
+				inst.rotation_degrees = s["rot"]
+				inst.position = s["pos"]
+				inst.visible = false
+				arma.add_child(inst)
+				weapon_models[k] = inst
+				loaded_any = true
+	if loaded_any:
+		arma.mesh = null
 
 
 func _update_stiven_animation(is_aiming: bool) -> void:
 	if stiven_anim == null:
+		return
+	if punch_anim_timer > 0.0:
 		return
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
 	var target := "idle"
@@ -551,8 +738,7 @@ func _update_stiven_animation(is_aiming: bool) -> void:
 		target = "walk"
 	if stiven_anim.has_animation(target) and stiven_anim.current_animation != target:
 		if target == "jump":
-			stiven_anim.play("jump", 0.10, 1.35)
-			stiven_anim.seek(0.38, true)
+			stiven_anim.play("jump", 0.08, 1.25)
 		else:
 			stiven_anim.play(target, 0.18, 1.0)
 

@@ -10,3 +10,6 @@ exports/
 *.tmp
 
 assets/characters/*_raw/
+assets/vehicles_raw/
+assets/weapons_raw/
+tools/__pycache__/

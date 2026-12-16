@@ -81,7 +81,9 @@ func _physics_process(delta: float) -> void:
 		clear_wanted()
 
 
-func report_crime(severity: int, _legacy_flag: bool = false) -> void:
+func report_crime(severity: int, requires_police_sight: bool = false) -> void:
+	if requires_police_sight and wanted_level == 0 and not _is_player_spotted():
+		return
 	var heat_gain := 100
 	if severity == 1:
 		heat_gain = 100 if wanted_level == 0 else 40

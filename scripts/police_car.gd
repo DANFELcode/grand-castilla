@@ -37,47 +37,7 @@ func _ready() -> void:
 
 
 func _apply_police_livery() -> void:
-	var visual_root := get_node_or_null("visual")
-	if visual_root == null:
-		return
-
-	var body_mesh := visual_root.get_node_or_null("Carroceria")
-	if body_mesh is MeshInstance3D:
-		var white_mat := StandardMaterial3D.new()
-		white_mat.albedo_color = Color(0.95, 0.96, 0.96)
-		white_mat.roughness = 0.3
-		white_mat.metallic = 0.2
-		body_mesh.material_override = white_mat
-
-	var cabin_mesh := visual_root.get_node_or_null("Cabina")
-	if cabin_mesh is MeshInstance3D:
-		var green_mat := StandardMaterial3D.new()
-		green_mat.albedo_color = Color(0.05, 0.36, 0.15)
-		green_mat.roughness = 0.35
-		cabin_mesh.material_override = green_mat
-
-	# Franja verde institucional y linea reflectiva neon en los costados.
-	var stripe_green := MeshInstance3D.new()
-	var stripe_mesh := BoxMesh.new()
-	stripe_mesh.size = Vector3(1.94, 0.26, 4.22)
-	var g_mat := StandardMaterial3D.new()
-	g_mat.albedo_color = Color(0.04, 0.42, 0.16)
-	g_mat.roughness = 0.35
-	stripe_mesh.material = g_mat
-	stripe_green.mesh = stripe_mesh
-	stripe_green.position = Vector3(0.0, 0.46, 0.0)
-	visual_root.add_child(stripe_green)
-
-	var stripe_neon := MeshInstance3D.new()
-	var neon_mesh := BoxMesh.new()
-	neon_mesh.size = Vector3(1.96, 0.08, 4.24)
-	var n_mat := StandardMaterial3D.new()
-	n_mat.albedo_color = Color(0.76, 0.94, 0.10)
-	n_mat.roughness = 0.25
-	neon_mesh.material = n_mat
-	stripe_neon.mesh = neon_mesh
-	stripe_neon.position = Vector3(0.0, 0.63, 0.0)
-	visual_root.add_child(stripe_neon)
+	_attach_vehicle_model("res://assets/vehicles/police_car.glb", 0.0)
 
 
 func _setup_lightbar() -> void:
@@ -86,17 +46,8 @@ func _setup_lightbar() -> void:
 		return
 
 	var bar_root := Node3D.new()
-	bar_root.position = Vector3(0.0, 1.40, -0.15)
+	bar_root.position = Vector3(0.0, 1.92, -0.05)
 	visual_root.add_child(bar_root)
-
-	var base := MeshInstance3D.new()
-	var base_mesh := BoxMesh.new()
-	base_mesh.size = Vector3(1.18, 0.10, 0.24)
-	var base_mat := StandardMaterial3D.new()
-	base_mat.albedo_color = Color(0.10, 0.10, 0.12)
-	base_mesh.material = base_mat
-	base.mesh = base_mesh
-	bar_root.add_child(base)
 
 	red_lamp_mat = StandardMaterial3D.new()
 	red_lamp_mat.albedo_color = Color(0.55, 0.06, 0.06)
@@ -104,27 +55,11 @@ func _setup_lightbar() -> void:
 	red_lamp_mat.emission = Color(1.0, 0.12, 0.12)
 	red_lamp_mat.emission_energy_multiplier = 0.0
 
-	var red_lamp := MeshInstance3D.new()
-	var r_mesh := BoxMesh.new()
-	r_mesh.size = Vector3(0.42, 0.13, 0.26)
-	r_mesh.material = red_lamp_mat
-	red_lamp.mesh = r_mesh
-	red_lamp.position = Vector3(0.32, 0.02, 0.0)
-	bar_root.add_child(red_lamp)
-
 	blue_lamp_mat = StandardMaterial3D.new()
 	blue_lamp_mat.albedo_color = Color(0.06, 0.18, 0.58)
 	blue_lamp_mat.emission_enabled = true
 	blue_lamp_mat.emission = Color(0.14, 0.42, 1.0)
 	blue_lamp_mat.emission_energy_multiplier = 0.0
-
-	var blue_lamp := MeshInstance3D.new()
-	var b_mesh := BoxMesh.new()
-	b_mesh.size = Vector3(0.42, 0.13, 0.26)
-	b_mesh.material = blue_lamp_mat
-	blue_lamp.mesh = b_mesh
-	blue_lamp.position = Vector3(-0.32, 0.02, 0.0)
-	bar_root.add_child(blue_lamp)
 
 	red_light = OmniLight3D.new()
 	red_light.light_color = Color(1.0, 0.15, 0.15)

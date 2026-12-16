@@ -25,6 +25,11 @@ var has_home := false
 var player = null
 var wanted_system = null
 var body_mat: StandardMaterial3D
+var cop_anim: AnimationPlayer = null
+
+static var police_male_paths: Array[String] = []
+static var police_female_paths: Array[String] = []
+static var police_paths_scanned := false
 
 
 func _ready() -> void:
@@ -39,10 +44,104 @@ func _ready() -> void:
 	visor_mat.albedo_color = Color(0.88, 0.92, 0.15)
 	visor.material_override = visor_mat
 
+	_setup_police_model()
+
 	var root := get_tree().current_scene
 	if root != null:
 		player = root.find_child("Player", true, false)
 	wanted_system = get_tree().get_first_node_in_group("wanted_system")
+
+
+func _setup_police_model() -> void:
+	if not police_paths_scanned:
+		police_paths_scanned = true
+		var dir := DirAccess.open("res://assets/characters")
+		if dir != null:
+			dir.list_dir_begin()
+			var fname := dir.get_next()
+			while fname != "":
+				if fname.begins_with("police_") and fname.ends_with(".glb"):
+					var full := "res://assets/characters/" + fname
+					if fname.begins_with("police_f") or fname == "police_2.glb":
+						police_female_paths.append(full)
+					else:
+						police_male_paths.append(full)
+				fname = dir.get_next()
+			dir.list_dir_end()
+	var pool: Array[String] = police_male_paths
+	if not police_female_paths.is_empty() and (police_male_paths.is_empty() or randf() < 0.10):
+		pool = police_female_paths
+	if pool.is_empty():
+		return
+	var chosen := pool[randi() % pool.size()]
+	var scene: PackedScene = load(chosen)
+	if scene == null:
+		return
+	var model: Node3D = scene.instantiate()
+	model.rotation.y = PI
+	visual.add_child(model)
+	cuerpo.visible = false
+	visor.visible = false
+	cop_anim = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if cop_anim != null:
+		for loop_name in ["idle", "walk", "run", "aim"]:
+			if cop_anim.has_animation(loop_name):
+				cop_anim.get_animation(loop_name).loop_mode = Animation.LOOP_LINEAR
+		if cop_anim.has_animation("idle"):
+			cop_anim.play("idle")
+
+	# Chaleco reflectivo neon en el torso (Spine2) y pistola en la mano derecha (RightHand).
+	var skel := model.find_child("Skeleton3D", true, false) as Skeleton3D
+	if skel != null:
+		for i in range(skel.get_bone_count()):
+			var bname := skel.get_bone_name(i)
+			if bname.ends_with("Spine2"):
+				var vest_att := BoneAttachment3D.new()
+				vest_att.bone_name = bname
+				skel.add_child(vest_att)
+				var vest := MeshInstance3D.new()
+				var vm := BoxMesh.new()
+				vm.size = Vector3(0.36, 0.34, 0.25)
+				var vmat := StandardMaterial3D.new()
+				vmat.albedo_color = Color(0.76, 0.94, 0.10)
+				vmat.roughness = 0.42
+				vm.material = vmat
+				vest.mesh = vm
+				vest.position = Vector3(0.0, 0.05, 0.0)
+				vest_att.add_child(vest)
+			elif bname.ends_with("RightHand"):
+				var gun_att := BoneAttachment3D.new()
+				gun_att.bone_name = bname
+				skel.add_child(gun_att)
+				if ResourceLoader.exists("res://assets/weapons/pistol.glb"):
+					var p_sc: PackedScene = load("res://assets/weapons/pistol.glb")
+					if p_sc != null:
+						var p_inst: Node3D = p_sc.instantiate()
+						p_inst.position = Vector3(0.02, 0.10, -0.02)
+						p_inst.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+						gun_att.add_child(p_inst)
+						continue
+				var gun := MeshInstance3D.new()
+				var gm := BoxMesh.new()
+				gm.size = Vector3(0.05, 0.12, 0.24)
+				var gmat := StandardMaterial3D.new()
+				gmat.albedo_color = Color(0.10, 0.11, 0.13)
+				gmat.metallic = 0.5
+				gmat.roughness = 0.4
+				gm.material = gmat
+				gun.mesh = gm
+				gun.position = Vector3(0.02, 0.10, -0.02)
+				gun.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+				gun_att.add_child(gun)
+
+
+func _update_cop_anim(is_aiming: bool) -> void:
+	if cop_anim == null:
+		return
+	var spd := Vector2(velocity.x, velocity.z).length()
+	var target := "aim" if is_aiming else ("run" if spd > 3.2 else ("walk" if spd > 0.25 else "idle"))
+	if cop_anim.has_animation(target) and cop_anim.current_animation != target:
+		cop_anim.play(target, 0.18)
 
 
 func _physics_process(delta: float) -> void:
@@ -111,6 +210,7 @@ func _physics_process(delta: float) -> void:
 	if can_shoot and fire_timer <= 0.0:
 		fire_timer = fire_interval
 		_shoot_at_player()
+	_update_cop_anim(can_shoot)
 
 
 func _process_patrol(delta: float) -> void:
@@ -125,6 +225,7 @@ func _process_patrol(delta: float) -> void:
 		velocity.z = move_toward(velocity.z, 0.0, 10.0 * delta)
 		move_and_slide()
 		_check_vehicle_impact(delta)
+		_update_cop_anim(false)
 		return
 
 	var to_target := patrol_target - global_position
@@ -139,6 +240,7 @@ func _process_patrol(delta: float) -> void:
 	velocity.z = move_toward(velocity.z, dir.z * patrol_speed, 8.0 * delta)
 	move_and_slide()
 	_check_vehicle_impact(delta)
+	_update_cop_anim(false)
 
 	if is_on_wall():
 		_pick_patrol_target()

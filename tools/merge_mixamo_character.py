@@ -53,6 +53,37 @@ def merge_character(raw_dir: str, mesh_file: str, anim_map: dict[str, str], out_
             chosen_act = next(iter(new_acts))
 
         if chosen_act is not None:
+            # Normaliza prefijos de huesos Mixamo (ej. mixamorig5: -> prefijo real del personaje)
+            target_prefix = ""
+            for b in armature.data.bones:
+                if ":" in b.name:
+                    target_prefix = b.name.split(":", 1)[0] + ":"
+                    break
+            if target_prefix:
+                fcurves = []
+                if hasattr(chosen_act, "layers"):
+                    for layer in chosen_act.layers:
+                        for strip in layer.strips:
+                            for cb in getattr(strip, "channelbags", []):
+                                fcurves.extend(cb.fcurves)
+                elif hasattr(chosen_act, "fcurves"):
+                    fcurves = list(chosen_act.fcurves)
+                for fc in fcurves:
+                    if 'pose.bones["' in fc.data_path:
+                        head, rest = fc.data_path.split('pose.bones["', 1)
+                        bname, tail = rest.split('"]', 1)
+                        if ":" in bname:
+                            clean_b = bname.split(":", 1)[1]
+                            fc.data_path = f'{head}pose.bones["{target_prefix}{clean_b}"]{tail}'
+                    # Fuerza "In Place": bloquea el desplazamiento horizontal (X/Z) del hueso Hips para evitar que se devuelva al reiniciar el loop.
+                    if "Hips" in fc.data_path and fc.data_path.endswith(".location") and fc.array_index in (0, 2):
+                        if len(fc.keyframe_points) > 0:
+                            base_val = fc.keyframe_points[0].co.y
+                            for kp in fc.keyframe_points:
+                                kp.co.y = base_val
+                                kp.handle_left.y = base_val
+                                kp.handle_right.y = base_val
+
             chosen_act.name = anim_name
             chosen_act.use_fake_user = True
             track = armature.animation_data.nla_tracks.new()
@@ -122,5 +153,6 @@ if __name__ == "__main__":
         "run": "run.fbx",
         "aim": "aim.fbx",
         "jump": "jump.fbx",
+        "punch": "punch.fbx",
     }
     merge_character(raw, "stiven_mesh.fbx", anims, out)

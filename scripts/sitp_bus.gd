@@ -15,7 +15,7 @@ func _ready() -> void:
 	ai_lane_offset = 0.55
 	super._ready()
 	add_to_group("sitp_buses")
-	_apply_sitp_livery()
+	_attach_vehicle_model("res://assets/vehicles/sitp_bus.glb", 0.0)
 
 
 func start_traffic_ai(nodes_data: Array, neighbors_data: Array, start_idx: int, next_idx: int) -> void:

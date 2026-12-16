@@ -11,8 +11,13 @@ const MINIMAP_SCRIPT := preload("res://scripts/minimap.gd")
 var player = null
 var day_night = null
 var wanted_system = null
+var story_manager = null
 var minimap: Control = null
 var money_label: Label = null
+var subtitle_label: Label = null
+var prompt_label: Label = null
+var sms_panel: PanelContainer = null
+var sms_label: Label = null
 
 
 func _ready() -> void:
@@ -53,6 +58,66 @@ func _setup_minimap_and_money() -> void:
 	money_label.add_theme_font_size_override("font_size", 26)
 	add_child(money_label)
 
+	# Subtitulos de dialogos estilo GTA (parte inferior central).
+	subtitle_label = Label.new()
+	subtitle_label.anchor_left = 0.5
+	subtitle_label.anchor_right = 0.5
+	subtitle_label.anchor_top = 1.0
+	subtitle_label.anchor_bottom = 1.0
+	subtitle_label.offset_left = -420.0
+	subtitle_label.offset_right = 420.0
+	subtitle_label.offset_top = -92.0
+	subtitle_label.offset_bottom = -28.0
+	subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	subtitle_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	subtitle_label.add_theme_color_override("font_color", Color(0.97, 0.97, 0.94))
+	subtitle_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 1))
+	subtitle_label.add_theme_constant_override("outline_size", 6)
+	subtitle_label.add_theme_font_size_override("font_size", 21)
+	subtitle_label.visible = false
+	add_child(subtitle_label)
+
+	# Aviso contextual [E] Hablar con ...
+	prompt_label = Label.new()
+	prompt_label.offset_left = 24.0
+	prompt_label.offset_top = 64.0
+	prompt_label.offset_right = 380.0
+	prompt_label.offset_bottom = 104.0
+	prompt_label.add_theme_color_override("font_color", Color(1.0, 0.94, 0.65))
+	prompt_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 1))
+	prompt_label.add_theme_constant_override("outline_size", 5)
+	prompt_label.add_theme_font_size_override("font_size", 20)
+	prompt_label.visible = false
+	add_child(prompt_label)
+
+	# Notificacion tipo celular/SMS sobre el minimapa.
+	sms_panel = PanelContainer.new()
+	sms_panel.anchor_top = 1.0
+	sms_panel.anchor_bottom = 1.0
+	sms_panel.offset_left = 23.0
+	sms_panel.offset_top = -305.0
+	sms_panel.offset_right = 335.0
+	sms_panel.offset_bottom = -212.0
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.06, 0.08, 0.11, 0.88)
+	sb.border_color = Color(0.22, 0.82, 1.0, 0.9)
+	sb.border_width_left = 4
+	sb.corner_radius_top_right = 6
+	sb.corner_radius_bottom_right = 6
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	sms_panel.add_theme_stylebox_override("panel", sb)
+	sms_panel.visible = false
+	sms_label = Label.new()
+	sms_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sms_label.add_theme_color_override("font_color", Color(0.94, 0.96, 0.98))
+	sms_label.add_theme_font_size_override("font_size", 15)
+	sms_panel.add_child(sms_label)
+	add_child(sms_panel)
+
 
 func _format_cop(amount: int) -> String:
 	var s := str(absi(amount))
@@ -69,6 +134,20 @@ func _format_cop(amount: int) -> String:
 func _process(_delta: float) -> void:
 	if wanted_system == null:
 		wanted_system = get_tree().get_first_node_in_group("wanted_system")
+	if story_manager == null:
+		story_manager = get_tree().get_first_node_in_group("story_manager")
+
+	if story_manager != null:
+		var sub_txt: String = story_manager.active_subtitle
+		subtitle_label.visible = sub_txt != ""
+		subtitle_label.text = sub_txt
+		var prm_txt: String = story_manager.nearby_contact_prompt
+		prompt_label.visible = prm_txt != ""
+		prompt_label.text = prm_txt
+		var has_sms: bool = story_manager.sms_text != ""
+		sms_panel.visible = has_sms
+		if has_sms:
+			sms_label.text = "SMS - %s\n%s" % [story_manager.sms_sender, story_manager.sms_text]
 
 	if wanted_system != null and wanted_system.wanted_level > 0:
 		wanted_label.visible = true
@@ -111,7 +190,9 @@ func _process(_delta: float) -> void:
 	else:
 		speed_label.visible = false
 		ammo_label.visible = true
-		if player.is_reloading:
+		if w_name == "PUNOS":
+			ammo_label.text = "PUÑOS"
+		elif player.is_reloading:
 			ammo_label.text = "%s  RECARGANDO..." % w_name
 		else:
 			ammo_label.text = "%s  %d / %d" % [w_name, player.current_ammo, player.reserve_ammo]

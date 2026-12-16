@@ -35,6 +35,7 @@ func _ready() -> void:
 	wheel_br.wheel_friction_slip = 3.6
 
 	super._ready()
+	_attach_vehicle_model("res://assets/vehicles/moto.glb", 0.0)
 
 
 func _physics_process(delta: float) -> void:

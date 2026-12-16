@@ -117,6 +117,19 @@ func _draw() -> void:
 			if rect.grow(-4.0).has_point(pp):
 				draw_rect(Rect2(pp - Vector2(4.0, 4.0), Vector2(8.0, 8.0)), cop_col, true)
 
+	# Contactos de historia desbloqueados (iniciales C, B, J, M estilo GTA pegadas al borde si estan lejos).
+	var font := ThemeDB.fallback_font
+	for c in get_tree().get_nodes_in_group("story_contacts"):
+		if c is Node3D and c.visible and c.unlocked:
+			var cp2 := _world_to_radar(Vector2(c.global_position.x, c.global_position.z), origin_xz, cam_yaw, center, scale_px)
+			cp2.x = clampf(cp2.x, 11.0, size.x - 11.0)
+			cp2.y = clampf(cp2.y, 11.0, size.y - 11.0)
+			var col: Color = c.blip_color
+			draw_circle(cp2, 8.5, Color(0.05, 0.06, 0.08, 0.92))
+			draw_arc(cp2, 8.5, 0.0, TAU, 18, col, 1.8, true)
+			if font != null:
+				draw_string(font, cp2 + Vector2(-4.5, 4.5), String(c.contact_id), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+
 	# Marcadores y objetivos de misiones (dorado, siempre visible pegado al borde si esta lejos).
 	for m in get_tree().get_nodes_in_group("mission_blips"):
 		if m is Node3D and m.visible:

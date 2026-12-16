@@ -12,6 +12,9 @@ const CLOTHES_COLORS: Array[Color] = [
 	Color(0.38, 0.26, 0.18),
 ]
 
+static var ped_model_paths: Array[String] = []
+static var ped_paths_scanned := false
+
 @export var walk_speed := 1.6
 @export var flee_speed := 4.6
 @export var max_health := 100.0
@@ -29,6 +32,7 @@ var flash_timer := 0.0
 var vehicle_hit_cooldown := 0.0
 var base_color := Color.WHITE
 var mat: StandardMaterial3D
+var npc_anim: AnimationPlayer = null
 
 
 func _ready() -> void:
@@ -38,7 +42,42 @@ func _ready() -> void:
 	mat = StandardMaterial3D.new()
 	mat.albedo_color = base_color
 	cuerpo.material_override = mat
+	_setup_npc_model()
 	_pick_random_direction()
+
+
+func _setup_npc_model() -> void:
+	if not ped_paths_scanned:
+		ped_paths_scanned = true
+		var dir := DirAccess.open("res://assets/characters")
+		if dir != null:
+			dir.list_dir_begin()
+			var fname := dir.get_next()
+			while fname != "":
+				if fname.begins_with("ped_") and fname.ends_with(".glb"):
+					ped_model_paths.append("res://assets/characters/" + fname)
+				fname = dir.get_next()
+			dir.list_dir_end()
+	if ped_model_paths.is_empty():
+		return
+	var chosen := ped_model_paths[randi() % ped_model_paths.size()]
+	var scene: PackedScene = load(chosen)
+	if scene == null:
+		return
+	var model: Node3D = scene.instantiate()
+	model.rotation.y = PI
+	visual.add_child(model)
+	cuerpo.visible = false
+	var old_visor := visual.get_node_or_null("Visor")
+	if old_visor != null:
+		old_visor.visible = false
+	npc_anim = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if npc_anim != null:
+		for loop_name in ["idle", "walk", "run"]:
+			if npc_anim.has_animation(loop_name):
+				npc_anim.get_animation(loop_name).loop_mode = Animation.LOOP_LINEAR
+		if npc_anim.has_animation("walk"):
+			npc_anim.play("walk")
 
 
 func _physics_process(delta: float) -> void:
@@ -87,6 +126,11 @@ func _physics_process(delta: float) -> void:
 	velocity.z = move_toward(velocity.z, move_dir.z * speed, 10.0 * delta)
 	move_and_slide()
 	_check_vehicle_impact(delta)
+	if npc_anim != null:
+		var spd := Vector2(velocity.x, velocity.z).length()
+		var anim_name := "run" if state == State.FLEEING else ("walk" if spd > 0.25 else "idle")
+		if npc_anim.has_animation(anim_name) and npc_anim.current_animation != anim_name:
+			npc_anim.play(anim_name, 0.2)
 
 	if is_on_wall():
 		var wall_n := get_wall_normal()
@@ -124,11 +168,11 @@ func take_damage(amount: float, attacker_pos: Vector3 = Vector3.ZERO, by_player:
 		velocity = Vector3.ZERO
 		collision_shape.set_deferred("disabled", true)
 		if ws != null:
-			ws.report_crime(2, true)
+			ws.report_crime(2, false)
 		get_tree().create_timer(15.0).timeout.connect(queue_free)
 	else:
 		if ws != null:
-			ws.report_crime(1)
+			ws.report_crime(1, true)
 		alert_danger(attacker_pos)
 
 

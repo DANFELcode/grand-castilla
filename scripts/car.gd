@@ -60,6 +60,8 @@ var ai_stuck_timer := 0.0
 var ai_reverse_timer := 0.0
 var ai_yield_timer := 0.0
 var ai_bypass_timer := 0.0
+static var _veh_scene_cache: Dictionary = {}
+var custom_model_root: Node3D = null
 var passenger: Node3D = null
 
 
@@ -86,68 +88,64 @@ func _ready() -> void:
 	engine_audio.max_distance = 35.0
 	engine_audio.unit_size = 6.0
 	add_child(engine_audio)
+	if get_script() == load("res://scripts/car.gd"):
+		if randf() < 0.5:
+			_attach_vehicle_model("res://assets/vehicles/sedan.glb", PI)
+		else:
+			_attach_vehicle_model("res://assets/vehicles/sedan_euv.glb", 0.0)
+
+
+func _attach_vehicle_model(glb_path: String, rot_y: float = 0.0, y_offset: float = 0.0) -> void:
+	if not ResourceLoader.exists(glb_path):
+		return
+	var scene: PackedScene = _veh_scene_cache.get(glb_path)
+	if scene == null:
+		scene = load(glb_path)
+		if scene == null:
+			return
+		_veh_scene_cache[glb_path] = scene
+	var vroot := get_node_or_null("visual")
+	if vroot == null:
+		vroot = get_node_or_null("Visual")
+	if vroot == null:
+		return
+	if custom_model_root != null and is_instance_valid(custom_model_root):
+		custom_model_root.queue_free()
+	for child in vroot.get_children():
+		if child is MeshInstance3D:
+			child.visible = false
+	for w in [wheel_fl, wheel_fr, wheel_bl, wheel_br]:
+		if w != null:
+			for wc in w.get_children():
+				if wc is MeshInstance3D:
+					wc.visible = false
+	custom_model_root = scene.instantiate()
+	custom_model_root.rotation.y = rot_y
+	custom_model_root.position.y = y_offset
+	vroot.add_child(custom_model_root)
 
 
 func apply_traffic_paint() -> void:
-	var body_mesh := find_child("Carroceria", true, false)
-	var cabin_mesh := find_child("Cabina", true, false)
 	var roll := randf()
 
-	# 28% Taxi amarillo de Bogota con letrero de techo.
+	# 28% Taxi amarillo de Bogota.
 	if roll < 0.28:
-		if body_mesh is MeshInstance3D:
-			var taxi_mat := StandardMaterial3D.new()
-			taxi_mat.albedo_color = Color(0.96, 0.75, 0.06)
-			taxi_mat.roughness = 0.32
-			taxi_mat.metallic = 0.2
-			body_mesh.material_override = taxi_mat
-		var visual_root := get_node_or_null("visual")
-		if visual_root != null:
-			var sign_node := MeshInstance3D.new()
-			var sign_mesh := BoxMesh.new()
-			sign_mesh.size = Vector3(0.55, 0.16, 0.22)
-			var sign_mat := StandardMaterial3D.new()
-			sign_mat.albedo_color = Color(0.98, 0.88, 0.15)
-			sign_mat.emission_enabled = true
-			sign_mat.emission = Color(0.98, 0.85, 0.12)
-			sign_mat.emission_energy_multiplier = 1.4
-			sign_mesh.material = sign_mat
-			sign_node.mesh = sign_mesh
-			sign_node.position = Vector3(0.0, 1.43, -0.15)
-			visual_root.add_child(sign_node)
+		_attach_vehicle_model("res://assets/vehicles/taxi.glb", 0.0)
 		return
 
-	# 22% Camioneta / SUV (mas alta, resistente y con mas torque).
+	# 22% Camioneta / SUV (Toyota Fortuner, mas resistente y con mas torque).
 	if roll < 0.50:
 		max_vehicle_health = 480.0
 		vehicle_health = 480.0
 		max_engine_force = 4300.0
-		var suv_colors: Array[Color] = [
-			Color(0.14, 0.15, 0.17),
-			Color(0.76, 0.78, 0.80),
-			Color(0.12, 0.22, 0.16),
-			Color(0.14, 0.20, 0.34),
-		]
-		var suv_mat := StandardMaterial3D.new()
-		suv_mat.albedo_color = suv_colors[randi() % suv_colors.size()]
-		suv_mat.roughness = 0.32
-		suv_mat.metallic = 0.35
-		if body_mesh is MeshInstance3D:
-			body_mesh.scale = Vector3(1.06, 1.25, 1.06)
-			body_mesh.material_override = suv_mat
-		if cabin_mesh is MeshInstance3D:
-			cabin_mesh.scale = Vector3(1.08, 1.28, 1.38)
-			cabin_mesh.position.y = 1.25
-			cabin_mesh.material_override = suv_mat
+		_attach_vehicle_model("res://assets/vehicles/suv.glb", 0.0)
 		return
 
-	# 50% Sedan particular.
-	if body_mesh is MeshInstance3D:
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = TRAFFIC_COLORS[randi() % TRAFFIC_COLORS.size()]
-		mat.roughness = 0.35
-		mat.metallic = 0.25
-		body_mesh.material_override = mat
+	# 50% Sedan particular (Spark clasico o Spark EUV).
+	if randf() < 0.5:
+		_attach_vehicle_model("res://assets/vehicles/sedan.glb", PI)
+	else:
+		_attach_vehicle_model("res://assets/vehicles/sedan_euv.glb", 0.0)
 
 
 func start_traffic_ai(nodes_data: Array, neighbors_data: Array, start_idx: int, next_idx: int) -> void:
@@ -466,7 +464,7 @@ func enter_vehicle(new_driver: Node3D) -> void:
 		victim.global_position = _get_safe_exit_position() + Vector3(0.0, 0.15, 0.0)
 		victim.alert_danger(global_position)
 		if ws != null and not (ws.wanted_level > 0 and ws.is_evading):
-			ws.report_crime(1)
+			ws.report_crime(1, true)
 
 	if ws != null and ws.has_method("on_vehicle_entered"):
 		ws.on_vehicle_entered(self)
@@ -570,7 +568,7 @@ func take_damage(amount: float) -> void:
 		# Avisa a la policia si disparas a carros ajenos y el conductor huye a toda velocidad.
 		var ws = get_tree().get_first_node_in_group("wanted_system")
 		if ws != null:
-			ws.report_crime(1)
+			ws.report_crime(1, true)
 		ai_cruise_kmh = 78.0
 
 	if vehicle_health <= 0.0:
