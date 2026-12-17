@@ -167,6 +167,8 @@ func take_damage(amount: float, attacker_pos: Vector3 = Vector3.ZERO, by_player:
 		state = State.DEAD
 		velocity = Vector3.ZERO
 		collision_shape.set_deferred("disabled", true)
+		if npc_anim != null:
+			npc_anim.stop()
 		if ws != null:
 			ws.report_crime(2, false)
 		get_tree().create_timer(15.0).timeout.connect(queue_free)
@@ -194,9 +196,9 @@ func _check_vehicle_impact(delta: float) -> void:
 		var local_p: Vector3 = node.to_local(global_position)
 		var is_bus: bool = node.mass > 3000.0
 		var is_car: bool = node.mass > 500.0
-		var half_w := 1.65 if is_bus else (1.40 if is_car else 0.85)
+		var half_w := 1.70 if is_bus else (1.40 if is_car else 0.85)
 		var speed_lead := clampf(speed_ms * delta, 0.0, 0.9)
-		var half_l := (4.30 if is_bus else (2.65 if is_car else 1.55)) + speed_lead
+		var half_l := (5.95 if is_bus else (2.65 if is_car else 1.55)) + speed_lead
 		if absf(local_p.x) <= half_w and absf(local_p.z) <= half_l and absf(local_p.y) <= 2.2:
 			vehicle_hit_cooldown = 0.7
 			var dmg := 100.0 if speed_kmh >= 25.0 else 35.0

@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://scripts/sitp_bus.gd" id="1_sitp"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_bus"]
-size = Vector3(2.3, 2.25, 7.6)
+size = Vector3(2.55, 2.85, 11.4)
 
 [sub_resource type="BoxMesh" id="BoxMesh_bus_body"]
 size = Vector3(2.3, 2.25, 7.6)
@@ -23,7 +23,7 @@ center_of_mass = Vector3(0, -0.35, 0)
 script = ExtResource("1_sitp")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.62, 0)
 shape = SubResource("BoxShape3D_bus")
 
 [node name="visual" type="Node3D" parent="."]

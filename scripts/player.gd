@@ -236,12 +236,15 @@ func _physics_process(delta: float) -> void:
 	var direction := Vector3(input_dir.x, 0.0, input_dir.y).rotated(Vector3.UP, camera_pivot.rotation.y)
 
 	var target_speed := walk_speed
-	if is_aiming:
+	if punch_anim_timer > 0.0:
+		target_speed = 0.0
+	elif is_aiming:
 		target_speed = aim_speed
 	elif Input.is_action_pressed("sprint"):
 		target_speed = sprint_speed
 
-	var horizontal := Vector3(velocity.x, 0.0, velocity.z).move_toward(direction * target_speed, acceleration * delta)
+	var move_accel := acceleration * 1.8 if punch_anim_timer > 0.0 else acceleration
+	var horizontal := Vector3(velocity.x, 0.0, velocity.z).move_toward(direction * target_speed, move_accel * delta)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
 
@@ -262,9 +265,36 @@ func _physics_process(delta: float) -> void:
 	spring_arm.spring_length = lerpf(spring_arm.spring_length, target_length, aim_zoom_speed * delta)
 	camera.fov = lerpf(camera.fov, target_fov, aim_zoom_speed * delta)
 
+	_try_step_curb(delta)
 	move_and_slide()
 	_check_vehicle_impact(delta)
 	_update_stiven_animation(is_aiming)
+
+
+func _try_step_curb(delta: float) -> void:
+	if not is_on_floor():
+		return
+	var horiz := Vector3(velocity.x, 0.0, velocity.z)
+	if horiz.length_squared() < 0.04:
+		return
+	var step_dir := horiz.normalized()
+	var probe_motion := step_dir * maxf(horiz.length() * delta, 0.14)
+	if not test_move(global_transform, probe_motion):
+		return
+	var step_h := 0.34
+	if test_move(global_transform, Vector3(0.0, step_h, 0.0)):
+		return
+	var raised := global_transform
+	raised.origin.y += step_h
+	if test_move(raised, probe_motion):
+		return
+	var forward_raised := raised
+	forward_raised.origin += probe_motion
+	var down_col := KinematicCollision3D.new()
+	if test_move(forward_raised, Vector3(0.0, -step_h, 0.0), down_col):
+		var lift := step_h - down_col.get_travel().length()
+		if lift > 0.02 and lift <= step_h:
+			global_position.y += lift + 0.01
 
 
 func _update_combat_timers(delta: float) -> void:
@@ -350,8 +380,11 @@ func _try_punch() -> void:
 	if fire_cooldown > 0.0:
 		return
 	fire_cooldown = fire_rate
-	punch_anim_timer = 0.62
+	punch_anim_timer = 0.42
 	visual.rotation.y = camera_pivot.rotation.y
+	var lunge_dir := Vector3(-sin(visual.rotation.y), 0.0, -cos(visual.rotation.y))
+	velocity.x = lunge_dir.x * 2.2
+	velocity.z = lunge_dir.z * 2.2
 	if stiven_anim != null and stiven_anim.has_animation("punch"):
 		stiven_anim.stop()
 		stiven_anim.play("punch", 0.08, 1.35)
@@ -421,6 +454,9 @@ func _try_shoot() -> void:
 	fire_cooldown = fire_rate
 	var w: Dictionary = weapons[current_weapon_idx]
 	SoundFX.play_gunshot(global_position, true, float(w["pitch"]))
+	var ws_shot = get_tree().get_first_node_in_group("wanted_system")
+	if ws_shot != null:
+		ws_shot.report_crime(1, true)
 	arma.position.z = (-0.06 if int(w["pellets"]) > 1 else -0.04) if gun_attached_to_hand else (-0.30 if int(w["pellets"]) > 1 else -0.34)
 	camera_pivot.rotation.x = clampf(camera_pivot.rotation.x + deg_to_rad(float(w["recoil"])), deg_to_rad(-65.0), deg_to_rad(45.0))
 
@@ -502,8 +538,8 @@ func _check_vehicle_impact(delta: float) -> void:
 		var local_p: Vector3 = node.to_local(global_position)
 		var is_bus: bool = node.mass > 3000.0
 		var is_car: bool = node.mass > 500.0
-		var half_w := 1.65 if is_bus else (1.40 if is_car else 0.85)
-		var half_l := (4.30 if is_bus else (2.65 if is_car else 1.55)) + clampf(speed_ms * delta, 0.0, 0.9)
+		var half_w := 1.70 if is_bus else (1.40 if is_car else 0.85)
+		var half_l := (5.95 if is_bus else (2.65 if is_car else 1.55)) + clampf(speed_ms * delta, 0.0, 0.9)
 		if absf(local_p.x) <= half_w and absf(local_p.z) <= half_l and absf(local_p.y) <= 2.2:
 			vehicle_hit_cooldown = 0.9
 			var dmg := 75.0 if speed_kmh >= 50.0 else (45.0 if speed_kmh >= 25.0 else 18.0)
@@ -536,6 +572,10 @@ func on_enter_vehicle() -> void:
 func on_exit_vehicle(spawn_pos: Vector3, face_yaw: float) -> void:
 	if stiven_model != null and stiven_model.get_parent() != visual:
 		_set_moto_rider_pose(false)
+		arma.rotation_degrees = Vector3(90.0, 0.0, -90.0)
+		for m in stiven_model.find_children("*", "MeshInstance3D", true, false):
+			if m is MeshInstance3D:
+				m.material_override = null
 		stiven_model.get_parent().remove_child(stiven_model)
 		visual.add_child(stiven_model)
 		stiven_model.position = Vector3.ZERO
@@ -675,24 +715,80 @@ func _set_moto_rider_pose(riding: bool) -> void:
 
 
 func _update_moto_aim_arm(is_aiming: bool) -> void:
-	if stiven_model == null:
+	if stiven_model == null or current_vehicle == null:
 		return
 	var skel := stiven_model.find_child("Skeleton3D", true, false) as Skeleton3D
 	if skel == null:
 		return
-	var arm_deg := Vector3(12.0, 0.0, -78.0) if is_aiming else Vector3(36.0, 0.0, -62.0)
-	var fore_deg := Vector3(0.0, 0.0, 0.0) if is_aiming else Vector3(10.0, 0.0, -14.0)
+	var r_arm_idx := -1
+	var r_fore_idx := -1
+	var r_hand_idx := -1
+	var head_idx := -1
 	for i in range(skel.get_bone_count()):
 		var bname := skel.get_bone_name(i)
 		var clean := bname.get_slice(":", 1) if ":" in bname else bname
 		if "_" in clean:
 			clean = clean.get_slice("_", clean.get_slice_count("_") - 1)
 		if clean == "RightArm":
-			var q := Quaternion.from_euler(Vector3(deg_to_rad(arm_deg.x), deg_to_rad(arm_deg.y), deg_to_rad(arm_deg.z)))
-			skel.set_bone_pose_rotation(i, skel.get_bone_rest(i).basis.get_rotation_quaternion() * q)
+			r_arm_idx = i
 		elif clean == "RightForeArm":
-			var q2 := Quaternion.from_euler(Vector3(deg_to_rad(fore_deg.x), deg_to_rad(fore_deg.y), deg_to_rad(fore_deg.z)))
-			skel.set_bone_pose_rotation(i, skel.get_bone_rest(i).basis.get_rotation_quaternion() * q2)
+			r_fore_idx = i
+		elif clean == "RightHand":
+			r_hand_idx = i
+		elif clean == "Head":
+			head_idx = i
+
+	if not is_aiming:
+		if r_arm_idx >= 0:
+			var q := Quaternion.from_euler(Vector3(deg_to_rad(36.0), 0.0, deg_to_rad(-62.0)))
+			skel.set_bone_pose_rotation(r_arm_idx, skel.get_bone_rest(r_arm_idx).basis.get_rotation_quaternion() * q)
+		if r_fore_idx >= 0:
+			var qf := Quaternion.from_euler(Vector3(deg_to_rad(10.0), 0.0, deg_to_rad(-14.0)))
+			skel.set_bone_pose_rotation(r_fore_idx, skel.get_bone_rest(r_fore_idx).basis.get_rotation_quaternion() * qf)
+		if head_idx >= 0:
+			var qh := Quaternion.from_euler(Vector3(deg_to_rad(-28.0), 0.0, 0.0))
+			skel.set_bone_pose_rotation(head_idx, skel.get_bone_rest(head_idx).basis.get_rotation_quaternion() * qh)
+		return
+
+	# Direccion exacta a la que apunta la camara en espacio mundo.
+	var aim_cam: Camera3D = current_vehicle.camera
+	var aim_dir: Vector3 = -aim_cam.global_basis.z if aim_cam != null else current_vehicle.global_basis.z
+	aim_dir.y = clampf(aim_dir.y, -0.35, 0.35)
+	aim_dir = aim_dir.normalized()
+
+	# Limita el angulo del brazo derecho a un arco anatomico natural (frente, derecha y diagonal izquierda).
+	var bike_fwd: Vector3 = current_vehicle.global_basis.z
+	bike_fwd.y = 0.0
+	bike_fwd = bike_fwd.normalized()
+	var bike_right: Vector3 = -current_vehicle.global_basis.x
+	bike_right.y = 0.0
+	bike_right = bike_right.normalized()
+	var aim_flat := Vector3(aim_dir.x, 0.0, aim_dir.z).normalized()
+	var rel_rad := atan2(aim_flat.dot(bike_right), aim_flat.dot(bike_fwd))
+	var clamped_arm_rad := clampf(rel_rad, deg_to_rad(-65.0), deg_to_rad(125.0))
+	var arm_world_dir := (bike_fwd * cos(clamped_arm_rad) + bike_right * sin(clamped_arm_rad) + Vector3(0.0, aim_dir.y * 0.6, 0.0)).normalized()
+
+	# Rota RightArm en espacio real del esqueleto para que apunte horizontalmente sin doblarse raro.
+	if r_arm_idx >= 0:
+		var parent_idx := skel.get_bone_parent(r_arm_idx)
+		var parent_global_basis: Basis = (skel.global_transform * skel.get_bone_global_pose(parent_idx)).basis.orthonormalized() if parent_idx >= 0 else skel.global_transform.basis.orthonormalized()
+		var rest_q := skel.get_bone_rest(r_arm_idx).basis.get_rotation_quaternion()
+		var rest_y_world := (parent_global_basis * Basis(rest_q)).y.normalized()
+		var delta_world := Quaternion(rest_y_world, arm_world_dir)
+		var target_world_basis := Basis(delta_world) * (parent_global_basis * Basis(rest_q))
+		var local_q := (parent_global_basis.inverse() * target_world_basis).orthonormalized().get_rotation_quaternion()
+		skel.set_bone_pose_rotation(r_arm_idx, local_q)
+	if r_fore_idx >= 0:
+		skel.set_bone_pose_rotation(r_fore_idx, skel.get_bone_rest(r_fore_idx).basis.get_rotation_quaternion())
+	if head_idx >= 0:
+		var head_yaw := clampf(-rel_rad, deg_to_rad(-55.0), deg_to_rad(55.0))
+		var qh := Quaternion.from_euler(Vector3(deg_to_rad(-24.0), head_yaw, 0.0))
+		skel.set_bone_pose_rotation(head_idx, skel.get_bone_rest(head_idx).basis.get_rotation_quaternion() * qh)
+
+	# Alinea el arma directamente hacia aim_dir en espacio mundo (siempre derecha y nivelada).
+	if arma != null and r_hand_idx >= 0:
+		arma.look_at(arma.global_position + aim_dir, Vector3.UP)
+		arma.scale = Vector3.ONE * hand_inv_scale
 
 
 func _setup_weapon_models() -> void:

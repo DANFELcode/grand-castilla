@@ -314,6 +314,8 @@ func take_damage(amount: float, _attacker_pos: Vector3 = Vector3.ZERO, by_player
 		remove_from_group("police")
 		velocity = Vector3.ZERO
 		collision_shape.set_deferred("disabled", true)
+		if cop_anim != null:
+			cop_anim.stop()
 		if by_player and wanted_system != null:
 			wanted_system.report_crime(3)
 		get_tree().create_timer(15.0).timeout.connect(queue_free)
@@ -332,8 +334,8 @@ func _check_vehicle_impact(delta: float) -> void:
 		var local_p: Vector3 = node.to_local(global_position)
 		var is_bus: bool = node.mass > 3000.0
 		var is_car: bool = node.mass > 500.0
-		var half_w := 1.65 if is_bus else (1.40 if is_car else 0.85)
-		var half_l := (4.30 if is_bus else (2.65 if is_car else 1.55)) + clampf(speed_ms * delta, 0.0, 0.9)
+		var half_w := 1.70 if is_bus else (1.40 if is_car else 0.85)
+		var half_l := (5.95 if is_bus else (2.65 if is_car else 1.55)) + clampf(speed_ms * delta, 0.0, 0.9)
 		if absf(local_p.x) <= half_w and absf(local_p.z) <= half_l and absf(local_p.y) <= 2.2:
 			hit_cooldown = 0.7
 			var hit_by_player: bool = node.driver != null

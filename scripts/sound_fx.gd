@@ -144,17 +144,22 @@ func _build_explosion() -> AudioStreamWAV:
 
 
 func _build_punch() -> AudioStreamWAV:
-	var dur := 0.16
+	var dur := 0.14
 	var n := int(MIX_RATE * dur)
 	var samples := PackedFloat32Array()
 	samples.resize(n)
 	var lp := 0.0
+	var phase := 0.0
 	for i in range(n):
 		var t := float(i) / float(MIX_RATE)
-		var thud := sin(TAU * (110.0 * exp(-t * 24.0)) * t) * exp(-t * 28.0) * 0.85
-		lp = lerpf(lp, randf_range(-1.0, 1.0), 0.25)
-		var slap := lp * exp(-t * 35.0) * 0.55
-		samples[i] = clampf((thud + slap) * 0.95, -1.0, 1.0)
+		# Ataque suave de 12ms sin chasquido agudo para que suene a golpe sordo y no a disparo.
+		var atk := minf(t / 0.012, 1.0)
+		var freq := lerpf(92.0, 48.0, clampf(t / 0.10, 0.0, 1.0))
+		phase += TAU * freq / float(MIX_RATE)
+		var thud := sin(phase) * atk * exp(-t * 26.0) * 0.85
+		lp = lerpf(lp, randf_range(-1.0, 1.0), 0.04)
+		var whoosh := lp * atk * exp(-t * 22.0) * 0.22
+		samples[i] = clampf((thud + whoosh) * 0.9, -1.0, 1.0)
 	return _make_wav(samples, false)
 
 

@@ -117,7 +117,7 @@ func _spawn_landmark_signs() -> void:
 		{"text": "CAI CASTILLA\nPOLICIA NACIONAL", "pos": Vector3(121.0, 5.4, -76.0), "color": Color(0.20, 0.92, 0.38)},
 		{"text": "PARQUE DE CASTILLA", "pos": Vector3(45.0, 5.2, -35.0), "color": Color(0.95, 0.96, 0.92)},
 		{"text": "CARULLA CASTILLA", "pos": Vector3(185.0, 8.2, -95.0), "color": Color(0.28, 0.88, 0.32)},
-		{"text": "PARQUE CALLE 7C / 7D\n(TERRITORIO LOS URBANOS)", "pos": Vector3(-212.0, 5.2, 297.0), "color": Color(1.0, 0.72, 0.22)},
+		{"text": "PARQUE CALLE 7C / 7D\n(TERRITORIO LOS URBANOS)", "pos": Vector3(-305.0, 5.2, 302.0), "color": Color(1.0, 0.72, 0.22)},
 	]
 	for s in signs:
 		var lbl := Label3D.new()

@@ -20,6 +20,7 @@ var health := 110.0
 var is_dead := false
 var provoked := false
 var fire_timer := 0.6
+var hit_cooldown := 0.0
 var patrol_wait := 0.0
 var home_pos := Vector3.ZERO
 var patrol_target := Vector3.ZERO
@@ -32,7 +33,6 @@ var gun_node: Node3D = null
 
 func _ready() -> void:
 	add_to_group("gang_urbanos")
-	add_to_group("pedestrians")
 	health = max_health
 	_setup_model()
 	var root := get_tree().current_scene
@@ -71,7 +71,7 @@ func _setup_model() -> void:
 					gun_node = p_sc.instantiate()
 					gun_node.position = Vector3(0.02, 0.08, 0.0)
 					gun_node.rotation_degrees = Vector3(90.0, 0.0, -90.0)
-					gun_node.visible = false
+					gun_node.visible = true
 					att.add_child(gun_node)
 				break
 
@@ -101,10 +101,13 @@ func _physics_process(delta: float) -> void:
 
 	if fire_timer > 0.0:
 		fire_timer -= delta
+	_check_vehicle_impact(delta)
+	if is_dead:
+		return
 
 	var hostile := _is_hostile()
 	if gun_node != null:
-		gun_node.visible = hostile
+		gun_node.visible = true
 
 	if not hostile or player == null:
 		_do_park_patrol(delta)
@@ -210,3 +213,27 @@ func take_damage(amount: float, _from_pos := Vector3.ZERO, by_player := true) ->
 func _play_anim(name: String) -> void:
 	if anim != null and anim.has_animation(name) and anim.current_animation != name:
 		anim.play(name, 0.2)
+
+
+func _check_vehicle_impact(delta: float) -> void:
+	if hit_cooldown > 0.0:
+		hit_cooldown -= delta
+		return
+	for node in get_tree().get_nodes_in_group("vehicles"):
+		if not (node is VehicleBody3D):
+			continue
+		var speed_ms: float = node.linear_velocity.length()
+		var speed_kmh: float = speed_ms * 3.6
+		if speed_kmh < 8.0:
+			continue
+		var local_p: Vector3 = node.to_local(global_position)
+		var is_bus: bool = node.mass > 3000.0
+		var is_car: bool = node.mass > 500.0
+		var half_w := 1.70 if is_bus else (1.40 if is_car else 0.85)
+		var half_l := (5.95 if is_bus else (2.65 if is_car else 1.55)) + clampf(speed_ms * delta, 0.0, 0.9)
+		if absf(local_p.x) <= half_w and absf(local_p.z) <= half_l and absf(local_p.y) <= 2.2:
+			hit_cooldown = 0.8
+			var by_player: bool = (node.driver != null)
+			var dmg := 120.0 if speed_kmh >= 24.0 else 45.0
+			take_damage(dmg, node.global_position, by_player)
+			return

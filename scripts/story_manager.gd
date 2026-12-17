@@ -83,15 +83,20 @@ func _spawn_contacts() -> void:
 
 
 func _spawn_los_urbanos() -> void:
-	# 7 pandilleros de Los Urbanos sobre las zonas verdes reales del parque Calle 7C/7D.
+	# 12 pandilleros de Los Urbanos sobre el parque verde exacto de Calle 7C/7D (verificado en mapa aereo).
 	var park_spots: Array[Vector3] = [
-		Vector3(-212.0, 0.2, 297.0),
-		Vector3(-204.0, 0.2, 288.0),
-		Vector3(-220.0, 0.2, 305.0),
-		Vector3(-194.0, 0.2, 274.0),
-		Vector3(-218.0, 0.2, 326.0),
-		Vector3(-200.0, 0.2, 280.0),
-		Vector3(-254.0, 0.2, 330.0),
+		Vector3(-318.0, 0.2, 294.0),
+		Vector3(-310.0, 0.2, 299.0),
+		Vector3(-302.0, 0.2, 304.0),
+		Vector3(-294.0, 0.2, 309.0),
+		Vector3(-286.0, 0.2, 314.0),
+		Vector3(-314.0, 0.2, 302.0),
+		Vector3(-298.0, 0.2, 296.0),
+		Vector3(-258.0, 0.2, 315.0),
+		Vector3(-248.0, 0.2, 322.0),
+		Vector3(-238.0, 0.2, 312.0),
+		Vector3(-226.0, 0.2, 298.0),
+		Vector3(-252.0, 0.2, 302.0),
 	]
 	for i in range(park_spots.size()):
 		var gm: Node3D = GANG_SCENE.instantiate()

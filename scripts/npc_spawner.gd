@@ -29,7 +29,7 @@ func _physics_process(delta: float) -> void:
 	var peds := get_tree().get_nodes_in_group("pedestrians")
 	var active_count := 0
 	for p in peds:
-		if p is Node3D:
+		if p is Node3D and not p.is_in_group("gang_urbanos"):
 			if p.global_position.distance_to(player.global_position) > despawn_dist:
 				p.queue_free()
 			else:

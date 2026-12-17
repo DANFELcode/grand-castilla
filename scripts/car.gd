@@ -564,17 +564,25 @@ func take_damage(amount: float) -> void:
 		return
 	vehicle_health = maxf(0.0, vehicle_health - amount)
 
-	if ai_active:
-		# Avisa a la policia si disparas a carros ajenos y el conductor huye a toda velocidad.
-		var ws = get_tree().get_first_node_in_group("wanted_system")
-		if ws != null:
+	var ws = get_tree().get_first_node_in_group("wanted_system")
+	if ws != null:
+		if is_in_group("police_cars"):
+			# Disparar a una patrulla de la policia da estrellas de inmediato (GTA V / SA).
+			ws.report_crime(2, false)
+		else:
+			# Disparar a cualquier carro civil (parqueado o en movimiento) da estrella si la policia te ve.
 			ws.report_crime(1, true)
+
+	if ai_active:
 		ai_cruise_kmh = 78.0
 
 	if vehicle_health <= 0.0:
 		is_disabled = true
 		fire_timer = 7.0
 		engine_force = 0.0
+		if ws != null:
+			# Dejar un carro en llamas alerta a testigos/policia.
+			ws.report_crime(1, false)
 		if ai_active:
 			ai_active = false
 			remove_from_group("traffic_vehicles")
@@ -593,6 +601,17 @@ func _explode() -> void:
 	brake = parking_brake
 	SoundFX.play_explosion(global_position)
 	apply_central_impulse(Vector3(randf_range(-1.5, 1.5), 4.5, randf_range(-1.5, 1.5)) * mass)
+
+	# Una explosion en plena calle alerta de inmediato a la policia (como en GTA V).
+	var ws_exp = get_tree().get_first_node_in_group("wanted_system")
+	if ws_exp != null:
+		ws_exp.report_crime(2, false)
+
+	# Mata/expulsa a quien siga adentro ANTES de ennegrecer las mallas (evita quemar a Stiven en la moto).
+	if driver != null and driver.has_method("take_damage"):
+		driver.take_damage(200.0)
+	if passenger != null and passenger.has_method("take_damage"):
+		passenger.take_damage(200.0)
 
 	# Ennegrece la carroceria tras la explosion.
 	var burnt_mat := StandardMaterial3D.new()
@@ -619,12 +638,8 @@ func _explode() -> void:
 	tw.tween_property(boom, "scale", Vector3.ONE * 0.1, 0.30)
 	tw.finished.connect(boom.queue_free)
 
-	# Mata a quien siga adentro y dana a peatones/policias cercanos.
-	if driver != null and driver.has_method("take_damage"):
-		driver.take_damage(200.0)
-	if passenger != null and passenger.has_method("take_damage"):
-		passenger.take_damage(200.0)
-	for grp in ["pedestrians", "police"]:
+	# Dana a peatones/policias cercanos.
+	for grp in ["pedestrians", "police", "gang_urbanos"]:
 		for n in get_tree().get_nodes_in_group(grp):
 			if n is Node3D and n.global_position.distance_to(global_position) < 11.0 and n.has_method("take_damage"):
 				n.take_damage(150.0, global_position, false)
@@ -668,8 +683,8 @@ func _spawn_engine_smoke() -> void:
 	sphere.material = mat
 	puff.mesh = sphere
 	get_tree().current_scene.add_child(puff)
-	var hood_z := 1.45 if mass > 500.0 else 0.2
-	puff.global_position = to_global(Vector3(randf_range(-0.25, 0.25), 0.95, hood_z))
+	var hood_pos := Vector3(randf_range(-0.25, 0.25), 0.95, 1.45) if mass > 500.0 else Vector3(randf_range(-0.10, 0.10), 0.48, 0.48)
+	puff.global_position = to_global(hood_pos)
 	var tw := create_tween()
 	tw.tween_property(puff, "global_position:y", puff.global_position.y + 1.8, 0.55)
 	tw.finished.connect(puff.queue_free)
