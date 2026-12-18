@@ -2,6 +2,7 @@ extends Control
 
 const ROAD_DATA_PATH := "res://data/castilla_roads.json"
 const CAI_POS := Vector2(121.0, -76.0)
+const CLINIC_POS := Vector2(173.0, 140.0)
 
 @export var radar_range := 125.0
 
@@ -88,10 +89,16 @@ func _draw() -> void:
 		var pb := _world_to_radar(b, origin_xz, cam_yaw, center, scale_px)
 		draw_line(pa, pb, road_col, 3.2, true)
 
-	# Marcador del CAI Castilla (verde).
+	# Marcador del CAI Castilla (verde) y Clinica Michel Beltran IPS (cruz roja).
 	var cai_pt := _world_to_radar(CAI_POS, origin_xz, cam_yaw, center, scale_px)
 	if rect.grow(-4.0).has_point(cai_pt):
 		draw_rect(Rect2(cai_pt - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), Color(0.12, 0.78, 0.30), true)
+
+	var clinic_pt := _world_to_radar(CLINIC_POS, origin_xz, cam_yaw, center, scale_px)
+	if rect.grow(-5.0).has_point(clinic_pt):
+		draw_rect(Rect2(clinic_pt - Vector2(4.5, 4.5), Vector2(9.0, 9.0)), Color(0.96, 0.96, 0.96), true)
+		draw_line(clinic_pt + Vector2(-3.0, 0.0), clinic_pt + Vector2(3.0, 0.0), Color(0.88, 0.14, 0.14), 2.0)
+		draw_line(clinic_pt + Vector2(0.0, -3.0), clinic_pt + Vector2(0.0, 3.0), Color(0.88, 0.14, 0.14), 2.0)
 
 	# Buses SITP (azul).
 	for bus in get_tree().get_nodes_in_group("sitp_buses"):

@@ -16,6 +16,9 @@ var minimap: Control = null
 var money_label: Label = null
 var subtitle_label: Label = null
 var prompt_label: Label = null
+var objective_label: Label = null
+var banner_title_label: Label = null
+var banner_sub_label: Label = null
 var sms_panel: PanelContainer = null
 var sms_label: Label = null
 
@@ -91,6 +94,60 @@ func _setup_minimap_and_money() -> void:
 	prompt_label.visible = false
 	add_child(prompt_label)
 
+	# Objetivo actual de mision (abajo al centro, estilo GTA).
+	objective_label = Label.new()
+	objective_label.anchor_left = 0.5
+	objective_label.anchor_right = 0.5
+	objective_label.anchor_top = 1.0
+	objective_label.anchor_bottom = 1.0
+	objective_label.offset_left = -430.0
+	objective_label.offset_right = 430.0
+	objective_label.offset_top = -54.0
+	objective_label.offset_bottom = -14.0
+	objective_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	objective_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.52))
+	objective_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 1))
+	objective_label.add_theme_constant_override("outline_size", 5)
+	objective_label.add_theme_font_size_override("font_size", 19)
+	objective_label.visible = false
+	add_child(objective_label)
+
+	# Banner dorado de inicio/fin de mision (estilo GTA).
+	banner_title_label = Label.new()
+	banner_title_label.anchor_left = 0.5
+	banner_title_label.anchor_right = 0.5
+	banner_title_label.anchor_top = 0.22
+	banner_title_label.anchor_bottom = 0.22
+	banner_title_label.offset_left = -400.0
+	banner_title_label.offset_right = 400.0
+	banner_title_label.offset_top = -32.0
+	banner_title_label.offset_bottom = 32.0
+	banner_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	banner_title_label.add_theme_color_override("font_color", Color(1.0, 0.84, 0.24))
+	banner_title_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 1))
+	banner_title_label.add_theme_constant_override("outline_size", 10)
+	banner_title_label.add_theme_font_size_override("font_size", 46)
+	banner_title_label.visible = false
+	add_child(banner_title_label)
+
+	banner_sub_label = Label.new()
+	banner_sub_label.anchor_left = 0.5
+	banner_sub_label.anchor_right = 0.5
+	banner_sub_label.anchor_top = 0.22
+	banner_sub_label.anchor_bottom = 0.22
+	banner_sub_label.offset_left = -380.0
+	banner_sub_label.offset_right = 380.0
+	banner_sub_label.offset_top = 34.0
+	banner_sub_label.offset_bottom = 72.0
+	banner_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	banner_sub_label.add_theme_color_override("font_color", Color(0.96, 0.96, 0.94))
+	banner_sub_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 1))
+	banner_sub_label.add_theme_constant_override("outline_size", 6)
+	banner_sub_label.add_theme_font_size_override("font_size", 22)
+	banner_sub_label.visible = false
+	add_child(banner_sub_label)
+
 	# Notificacion tipo celular/SMS sobre el minimapa.
 	sms_panel = PanelContainer.new()
 	sms_panel.anchor_top = 1.0
@@ -138,12 +195,25 @@ func _process(_delta: float) -> void:
 		story_manager = get_tree().get_first_node_in_group("story_manager")
 
 	if story_manager != null:
+		var in_cutscene: bool = story_manager.cutscene_player != null and story_manager.cutscene_player.is_playing
+		visible = not in_cutscene
+		if in_cutscene:
+			return
 		var sub_txt: String = story_manager.active_subtitle
 		subtitle_label.visible = sub_txt != ""
 		subtitle_label.text = sub_txt
 		var prm_txt: String = story_manager.nearby_contact_prompt
 		prompt_label.visible = prm_txt != ""
 		prompt_label.text = prm_txt
+		var obj_txt: String = story_manager.objective_text
+		objective_label.visible = obj_txt != "" and sub_txt == ""
+		objective_label.text = obj_txt
+		var has_banner: bool = story_manager.banner_title != ""
+		banner_title_label.visible = has_banner
+		banner_sub_label.visible = has_banner and story_manager.banner_subtitle != ""
+		if has_banner:
+			banner_title_label.text = story_manager.banner_title
+			banner_sub_label.text = story_manager.banner_subtitle
 		var has_sms: bool = story_manager.sms_text != ""
 		sms_panel.visible = has_sms
 		if has_sms:

@@ -47,7 +47,7 @@ func _try_spawn_pedestrian() -> void:
 		var dist := randf_range(min_spawn_dist, max_spawn_dist)
 		var sx := player.global_position.x + cos(ang) * dist
 		var sz := player.global_position.z + sin(ang) * dist
-		if sx < -460.0 or sx > 335.0 or sz < -325.0 or sz > 440.0:
+		if sx < -515.0 or sx > 395.0 or sz < -385.0 or sz > 495.0:
 			continue
 		var query := PhysicsRayQueryParameters3D.create(Vector3(sx, 25.0, sz), Vector3(sx, -1.0, sz))
 		var hit := space.intersect_ray(query)

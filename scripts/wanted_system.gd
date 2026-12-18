@@ -215,11 +215,11 @@ func _find_road_spawn_for_patrol() -> Vector3:
 	var traffic = root.find_child("TrafficSpawner", true, false) if root != null else null
 	if traffic != null and not traffic.road_nodes.is_empty():
 		var count: int = traffic.road_nodes.size()
-		for _i in range(25):
+		for _i in range(35):
 			var pt = traffic.road_nodes[randi() % count]
 			var pos := Vector3(float(pt[0]), 0.0, float(pt[1]))
 			var d := pos.distance_to(player.global_position)
-			if d >= 38.0 and d <= 75.0:
+			if d >= 35.0 and d <= 105.0:
 				var clear := true
 				for v in get_tree().get_nodes_in_group("vehicles"):
 					if v is Node3D and v.global_position.distance_to(pos) < 12.0:
@@ -227,6 +227,19 @@ func _find_road_spawn_for_patrol() -> Vector3:
 						break
 				if clear:
 					return pos
+	# Respaldo en bordes del mapa: busca asfalto/terreno despejado cerca del jugador para evitar zonas trampa.
+	var space := player.get_world_3d().direct_space_state
+	for _j in range(16):
+		var ang := randf() * TAU
+		var dist := randf_range(38.0, 68.0)
+		var sx := clampf(player.global_position.x + cos(ang) * dist, -515.0, 395.0)
+		var sz := clampf(player.global_position.z + sin(ang) * dist, -385.0, 495.0)
+		var query := PhysicsRayQueryParameters3D.create(Vector3(sx, 25.0, sz), Vector3(sx, -1.0, sz))
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty() and hit["position"].y >= -0.05 and hit["position"].y < 0.25:
+			var pos: Vector3 = hit["position"]
+			if pos.distance_to(player.global_position) >= 30.0:
+				return pos
 	return Vector3.ZERO
 
 
@@ -235,11 +248,11 @@ func _find_police_spawn() -> Vector3:
 		return CAI_SPAWN_POS + Vector3(randf_range(-3.0, 3.0), 0.0, randf_range(-3.0, 3.0))
 
 	var space := player.get_world_3d().direct_space_state
-	for _i in range(10):
+	for _i in range(12):
 		var ang := randf() * TAU
 		var dist := randf_range(26.0, 52.0)
-		var sx := player.global_position.x + cos(ang) * dist
-		var sz := player.global_position.z + sin(ang) * dist
+		var sx := clampf(player.global_position.x + cos(ang) * dist, -515.0, 395.0)
+		var sz := clampf(player.global_position.z + sin(ang) * dist, -385.0, 495.0)
 		var query := PhysicsRayQueryParameters3D.create(Vector3(sx, 25.0, sz), Vector3(sx, -1.0, sz))
 		var hit := space.intersect_ray(query)
 		if not hit.is_empty() and hit["position"].y >= -0.05 and hit["position"].y < 0.25:

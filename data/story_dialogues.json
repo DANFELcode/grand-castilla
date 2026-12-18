@@ -1,0 +1,43 @@
+{
+  "intro": {
+    "title": "GRAND CASTILLA",
+    "subtitle_loc": "Castilla, Kennedy — Bogotá",
+    "shots": [
+      {
+        "speaker": "",
+        "text": "De día, Castilla se mueve como cualquier barrio: tiendas abriendo, buses pasando y gente buscando el diario.",
+        "duration": 5.5
+      },
+      {
+        "speaker": "",
+        "text": "Stiven Cubillos lleva años sacando el mes a punta de turnos largos en su moto vieja.",
+        "duration": 5.2
+      },
+      {
+        "speaker": "Stiven",
+        "text": "Otro día más... tanque lleno, gasolina por las nubes y a ver si hoy sí alcanza para el arriendo.",
+        "duration": 5.5
+      },
+      {
+        "speaker": "Stiven",
+        "text": "Bueno, a camellar que los pedidos no se entregan solos.",
+        "duration": 4.2
+      }
+    ]
+  },
+  "m1_ultimo_turno": {
+    "name": "ÚLTIMO TURNO",
+    "chapter": "CAPÍTULO 1: EL ARRIENDO",
+    "obj_board_moto": "Súbete a tu moto para empezar el turno de domicilios.",
+    "obj_delivery_1": "Entrega el primer domicilio (punto amarillo en el minimapa).",
+    "obj_delivery_2": "Bien. Lleva el segundo pedido al otro lado del parque.",
+    "obj_delivery_3": "Último pedido del turno. Ten cuidado: los gota a gota están rondando la cuadra.",
+    "obj_escape": "¡Los cobradores te vieron! Escapa de ellos y aléjate de la zona.",
+    "sms_casero_sender": "Don Raúl (Arriendo)",
+    "sms_casero_text": "Stiven, hoy se vence el plazo del arriendo. Si no paga completo esta noche, toca entregar el cuarto.",
+    "gotagota_shout": "Cobrador: ¡Quieto ahí, Cubillos! Hoy sí nos paga la cuota o nos llevamos esa moto.",
+    "stiven_react": "Stiven: ¡Mierda, los del gota a gota! Tengo que entregar esto y volar de acá.",
+    "complete_sms_sender": "Carlos",
+    "complete_sms_text": "Parce, supe que los del gota a gota lo están apretando. Pásese por el Parque de Castilla (C) cuando pueda, le tengo una vuelta buena."
+  }
+}

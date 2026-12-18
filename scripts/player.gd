@@ -522,7 +522,8 @@ func take_damage(amount: float) -> void:
 		health = max_health
 		current_ammo = mag_size
 		reserve_ammo = 48
-		global_position = Vector3(124.0, 0.5, -62.0)
+		# Reaparece frente a la Clinica Michel Beltran (IPS - Calle 8B # 77-32).
+		global_position = Vector3(173.0, 0.5, 140.0)
 
 
 func _check_vehicle_impact(delta: float) -> void:

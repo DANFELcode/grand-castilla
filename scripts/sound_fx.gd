@@ -10,6 +10,8 @@ var engine_stream: AudioStreamWAV
 var siren_stream: AudioStreamWAV
 var ambient_stream: AudioStreamWAV
 var ambient_player: AudioStreamPlayer
+var intro_music_stream: AudioStream
+var intro_music_player: AudioStreamPlayer
 
 
 func _ready() -> void:
@@ -20,12 +22,48 @@ func _ready() -> void:
 	engine_stream = _build_engine_loop()
 	siren_stream = _build_siren_loop()
 	ambient_stream = _build_city_ambient()
+	if ResourceLoader.exists("res://assets/audio/intro_music.ogg"):
+		intro_music_stream = load("res://assets/audio/intro_music.ogg")
+	else:
+		intro_music_stream = _build_intro_music()
 
 	ambient_player = AudioStreamPlayer.new()
 	ambient_player.stream = ambient_stream
 	ambient_player.volume_db = -22.0
 	add_child(ambient_player)
 	ambient_player.play()
+
+	intro_music_player = AudioStreamPlayer.new()
+	intro_music_player.stream = intro_music_stream
+	intro_music_player.volume_db = -10.0
+	add_child(intro_music_player)
+
+
+func play_intro_music() -> void:
+	if ambient_player != null:
+		ambient_player.volume_db = -48.0
+	if intro_music_player != null:
+		intro_music_player.volume_db = -4.0
+		if not intro_music_player.playing:
+			intro_music_player.play()
+
+
+func set_ambient_muted(muted: bool) -> void:
+	if ambient_player != null:
+		ambient_player.volume_db = -60.0 if muted else -22.0
+
+
+func stop_intro_music() -> void:
+	if ambient_player != null:
+		var tw_amb := create_tween()
+		tw_amb.tween_property(ambient_player, "volume_db", -22.0, 2.0)
+	if intro_music_player != null and intro_music_player.playing:
+		var tw := create_tween()
+		tw.tween_property(intro_music_player, "volume_db", -42.0, 2.2)
+		tw.finished.connect(func():
+			if is_instance_valid(intro_music_player):
+				intro_music_player.stop()
+		)
 
 
 func play_gunshot(pos: Vector3, is_player: bool = false, pitch_mult: float = 1.0) -> void:
@@ -231,4 +269,111 @@ func _build_city_ambient() -> AudioStreamWAV:
 		elif i > n - 400:
 			fade = float(n - i) / 400.0
 		samples[i] = clampf((lp * 0.85 + hum) * fade, -1.0, 1.0)
+	return _make_wav(samples, true)
+
+
+func _build_intro_music() -> AudioStreamWAV:
+	# Beat West-Coast G-Funk / pandillero en Fa menor (82 BPM, pesado y pausado, 4 compases en loop):
+	# bajo funk grave + bombo 808 + caja seca + hi-hat + lead agudo con portamento estilo GTA SA.
+	var bpm := 82.0
+	var beat_dur := 60.0 / bpm
+	var step_dur := beat_dur * 0.25 # semicorchea
+	var total_steps := 64 # 4 compases
+	var total_dur := step_dur * float(total_steps)
+	var n := int(MIX_RATE * total_dur)
+	var samples := PackedFloat32Array()
+	samples.resize(n)
+
+	# Bajo en Fa menor: F1(43.65), Ab1(51.91), Bb1(58.27), C2(65.41), Db2(69.30), Eb2(77.78), G1(49.00)
+	var bass_pattern: Array[float] = [
+		43.65, 0.0, 0.0, 43.65, 0.0, 0.0, 51.91, 0.0, 58.27, 0.0, 0.0, 51.91, 49.00, 0.0, 43.65, 0.0,
+		69.30, 0.0, 0.0, 69.30, 0.0, 0.0, 65.41, 0.0, 58.27, 0.0, 0.0, 51.91, 58.27, 0.0, 65.41, 0.0,
+		43.65, 0.0, 0.0, 43.65, 0.0, 0.0, 51.91, 0.0, 58.27, 0.0, 65.41, 0.0, 58.27, 0.0, 51.91, 0.0,
+		58.27, 0.0, 0.0, 58.27, 0.0, 0.0, 65.41, 0.0, 49.00, 0.0, 0.0, 65.41, 58.27, 0.0, 51.91, 0.0,
+	]
+	# Lead G-Funk agudo con glide (F5=698.46, Eb5=622.25, Db5=554.37, C5=523.25, Bb4=466.16, Ab4=415.30)
+	var lead_notes: Array[float] = [
+		0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 698.46, 698.46, 622.25, 622.25, 523.25, 523.25, 466.16, 466.16,
+		554.37, 554.37, 523.25, 523.25, 466.16, 466.16, 415.30, 415.30, 523.25, 523.25, 523.25, 0.0, 0.0, 0.0, 0.0, 0.0,
+		0.0, 0.0, 0.0, 0.0, 698.46, 698.46, 783.99, 698.46, 622.25, 622.25, 523.25, 523.25, 466.16, 466.16, 415.30, 415.30,
+		466.16, 466.16, 523.25, 523.25, 554.37, 554.37, 523.25, 466.16, 415.30, 415.30, 349.23, 349.23, 0.0, 0.0, 0.0, 0.0,
+	]
+	# Acordes electric piano (Fm7, Dbmaj7, Fm7, Bbm7/C7)
+	var stab_chords: Array = [
+		[174.61, 207.65, 261.63, 311.13],
+		[138.59, 174.61, 207.65, 261.63],
+		[174.61, 207.65, 261.63, 311.13],
+		[116.54, 174.61, 207.65, 261.63],
+	]
+
+	var bass_phase := 0.0
+	var bass_freq := 43.65
+	var lead_phase := 0.0
+	var lead_freq := 523.25
+	var lead_env := 0.0
+	var sn_lp := 0.0
+	var hh_prev := 0.0
+
+	for i in range(n):
+		var t := float(i) / float(MIX_RATE)
+		var step_f := t / step_dur
+		var step := int(step_f) % total_steps
+		var step_t := (step_f - floorf(step_f)) * step_dur
+		var bar_step := step % 16
+		var bar := step / 16
+
+		# 1) Bombo 808 en pasos 0, 7, 10 (groove West Coast)
+		var kick := 0.0
+		if bar_step == 0 or bar_step == 7 or bar_step == 10:
+			var kf := lerpf(135.0, 42.0, clampf(step_t / 0.08, 0.0, 1.0))
+			kick = sin(TAU * kf * step_t) * exp(-step_t * 14.0) * 0.58
+
+		# 2) Caja seca boom-bap en pasos 4 y 12
+		var snare := 0.0
+		if bar_step == 4 or bar_step == 12:
+			var noise := randf_range(-1.0, 1.0)
+			sn_lp = lerpf(sn_lp, noise, 0.45)
+			var body := sin(TAU * 185.0 * step_t) * exp(-step_t * 28.0) * 0.35
+			snare = (sn_lp * exp(-step_t * 20.0) * 0.48 + body)
+
+		# 3) Hi-hat cerrado cada corchea (pasos pares) con acento
+		var hh := 0.0
+		if bar_step % 2 == 0:
+			var raw := randf_range(-1.0, 1.0)
+			var hp := raw - hh_prev
+			hh_prev = raw
+			var accent := 0.14 if (bar_step % 4 == 0) else 0.08
+			hh = hp * exp(-step_t * 75.0) * accent
+
+		# 4) Bajo funk con armonicos calidos
+		var target_bf := bass_pattern[step]
+		var bass := 0.0
+		if target_bf > 0.0:
+			bass_freq = lerpf(bass_freq, target_bf, 0.015)
+			bass_phase += TAU * bass_freq / float(MIX_RATE)
+			var b_env := minf(step_t / 0.012, 1.0) * exp(-step_t * 4.5)
+			bass = (sin(bass_phase) * 0.65 + sin(bass_phase * 2.0) * 0.25 + sin(bass_phase * 3.0) * 0.10) * b_env * 0.42
+
+		# 5) Stabs de piano electrico menor en paso 0 y 10 de cada compas
+		var keys := 0.0
+		if bar_step == 0 or bar_step == 10:
+			var ch: Array = stab_chords[bar]
+			var k_env := minf(step_t / 0.015, 1.0) * exp(-step_t * 6.5)
+			for f_note in ch:
+				keys += sin(TAU * float(f_note) * t) * 0.075
+			keys *= k_env
+
+		# 6) Sintetizador G-Funk agudo con portamento suave (vibra GTA San Andreas)
+		var target_lf := lead_notes[step]
+		if target_lf > 0.0:
+			lead_freq = lerpf(lead_freq, target_lf, 0.0045)
+			lead_env = lerpf(lead_env, 1.0, 0.008)
+		else:
+			lead_env = lerpf(lead_env, 0.0, 0.006)
+		var vibrato := 1.0 + sin(TAU * 5.2 * t) * 0.005
+		lead_phase += TAU * (lead_freq * vibrato) / float(MIX_RATE)
+		var lead := (sin(lead_phase) * 0.72 + sin(lead_phase * 2.0) * 0.18) * lead_env * 0.18
+
+		var mix := kick + snare + hh + bass + keys + lead
+		samples[i] = clampf(tanh(mix * 1.15), -1.0, 1.0)
 	return _make_wav(samples, true)

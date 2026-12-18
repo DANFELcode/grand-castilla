@@ -387,8 +387,17 @@ def main() -> None:
 
     pilot_only = "--pilot" in sys.argv
     story_only = "--story" in sys.argv
+    antagonists_only = "--antagonists" in sys.argv
     pol_green = (0.04, 0.21, 0.10)
     pol_black = (0.06, 0.06, 0.07)
+
+    if antagonists_only:
+        # Don Hernan (jefe de barrio maduro y sobrio: camisa oscura de cuello + jeans, sin corbata) + 2 cobradores gota a gota
+        build_one("don_hernan.glb", 1.0, 0.78, 920, "male_casualsuit03", "short01", "old_caucasian_male", npc_anims, None, None, None, pol_black)
+        build_one("gotagota_1.glb", 1.0, 0.48, 921, "male_casualsuit04", "short04", "middleage_caucasian_male", npc_anims, None, "toigo_maga_hat", pol_black, pol_black)
+        build_one("gotagota_2.glb", 1.0, 0.52, 922, "male_casualsuit01", "short01", "middleage_african_male", npc_anims, None, None, None, pol_black)
+        print("ALL ANTAGONISTS GENERATED SUCCESSFULLY!")
+        return
 
     if story_only:
         gang_red = (0.62, 0.06, 0.08)

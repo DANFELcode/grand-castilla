@@ -38,9 +38,6 @@ shadow_enabled = true
 [node name="Player" parent="." unique_id=1694813994 instance=ExtResource("2_6gbgv")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 125, 0.5, -59)
 
-[node name="car" parent="." unique_id=997871540 instance=ExtResource("3_elcj2")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 130, 0.6, -56)
-
 [node name="Moto" parent="." unique_id=755124586 instance=ExtResource("4_jot8l")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 120, 0.6, -62)
 

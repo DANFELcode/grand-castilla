@@ -12,6 +12,7 @@ const URBANO_MODELS: Array[String] = [
 @export var max_health := 110.0
 @export var shoot_range := 22.0
 @export var fire_interval := 1.05
+@export var model_override := ""
 
 @onready var collision_shape: CollisionShape3D = $CollisionShape3D
 @onready var visual: Node3D = $Visual
@@ -42,7 +43,7 @@ func _ready() -> void:
 
 
 func _setup_model() -> void:
-	var path := URBANO_MODELS[randi() % URBANO_MODELS.size()]
+	var path := model_override if model_override != "" else URBANO_MODELS[randi() % URBANO_MODELS.size()]
 	if not ResourceLoader.exists(path):
 		return
 	var scene: PackedScene = load(path)
