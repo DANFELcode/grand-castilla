@@ -2,7 +2,7 @@
 
 Juego de acción y mundo abierto en tercera persona ambientado en el barrio **Castilla (Localidad de Kennedy, Bogotá D.C., Colombia)**, inspirado en GTA San Andreas y GTA V.
 
-## Premisa (sin spoilers)
+## Premisa 
 **Stiven Cubillos** (27 años) es un domiciliario del barrio Castilla que intenta sobrevivir entre turnos largos en moto, deudas y las calles del sur de Bogotá. De día, Castilla es un barrio común; de noche, la plata y el poder se mueven por debajo.
 
 ## Características
