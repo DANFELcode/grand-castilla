@@ -4,6 +4,8 @@ const CONTACT_SCRIPT := preload("res://scripts/story_contact.gd")
 const CUTSCENE_SCRIPT := preload("res://scripts/cutscene_player.gd")
 const GANG_SCENE: PackedScene = preload("res://scenes/gang_member.tscn")
 const DIALOGUES_PATH := "res://data/story_dialogues.json"
+const INTRO_MOTO_START := Vector3(-118.60, 0.42, -189.80)
+const INTRO_MOTO_ARRIVE := Vector3(-58.25, 0.42, -148.78)
 
 # Estado global de la historia (listo para expandir capitulo por capitulo).
 var current_act := 1
@@ -41,6 +43,7 @@ var cutscene_player: Node = null
 var mission_marker: Node3D = null
 var mission_enemies: Array[Node3D] = []
 var m1_collectors_spawned := false
+var intro_moto_active := false
 
 
 func _ready() -> void:
@@ -69,8 +72,25 @@ func _load_dialogues() -> void:
 
 
 func _start_game_intro() -> void:
-	# Paso 1 + Paso 2: silencio -> beat GTA SA -> logo GRAND Castilla -> 3 tomas de cine rectas con fundido suave hacia Stiven.
-	var mp: Vector3 = moto_node.global_position if moto_node != null else Vector3(120.0, 0.6, -62.0)
+	# Monta a Stiven en su moto sobre la Calle 8F rumbo a su casa de arriendo (Calle 8F # 79C-04).
+	var ride_dir := (INTRO_MOTO_ARRIVE - INTRO_MOTO_START).normalized()
+	var ride_yaw := atan2(ride_dir.x, ride_dir.z)
+	if moto_node != null:
+		moto_node.global_position = INTRO_MOTO_START
+		moto_node.rotation = Vector3(0.0, ride_yaw, 0.0)
+		if moto_node is RigidBody3D:
+			moto_node.linear_velocity = Vector3.ZERO
+			moto_node.angular_velocity = Vector3.ZERO
+		if player != null and not player.in_vehicle:
+			player.current_vehicle = moto_node
+			moto_node.enter_vehicle(player)
+		moto_node.cutscene_locked = true
+		moto_node.cutscene_autopilot = true
+		moto_node.cutscene_steer_input = 0.0
+		moto_node.cutscene_throttle = 0.0
+		moto_node.cutscene_brake = moto_node.parking_brake * 2.0
+		intro_moto_active = true
+
 	var film_shots: Array[Dictionary] = [
 		{
 			# Toma 1: Gran plano general recto y estable desde el suroccidente hacia los Cerros Orientales.
@@ -83,7 +103,7 @@ func _start_game_intro() -> void:
 			"duration": 10.5,
 		},
 		{
-			# Toma 2: Travellin recto a media altura sobre el Parque de Castilla y las avenidas con trafico.
+			# Toma 2: Travelling recto a media altura sobre el Parque de Castilla y las avenidas con trafico.
 			"from_pos": Vector3(10.0, 20.0, 25.0),
 			"to_pos": Vector3(95.0, 18.0, -55.0),
 			"look_from": Vector3(85.0, 2.5, -45.0),
@@ -93,17 +113,98 @@ func _start_game_intro() -> void:
 			"duration": 9.0,
 		},
 		{
-			# Toma 3: Descenso directo y tranquilo desde la cuadra hacia Stiven y su moto.
-			"from_pos": mp + Vector3(24.0, 11.0, 22.0),
-			"to_pos": mp + Vector3(4.5, 2.3, 4.8),
-			"look_from": mp + Vector3(0.5, 1.5, 0.0),
-			"look_to": mp + Vector3(0.5, 1.15, 0.1),
+			# Toma 3: Descenso suave sobre la Calle 8F mientras Stiven viene rodando tranquilo en su moto hacia su cuadra.
+			"from_pos": Vector3(-74.0, 10.2, -155.0),
+			"to_pos": Vector3(-84.5, 3.3, -162.5),
+			"look_from": Vector3(-118.0, 1.5, -189.5),
+			"look_to": Vector3(-98.0, 1.25, -175.0),
 			"speaker": "",
 			"text": "",
-			"duration": 8.5,
+			"duration": 7.5,
+		},
+		{
+			# Toma 4: Travelling vivo junto a Stiven llegando frente a su casa (79C-04) y empalme continuo a camara de gameplay.
+			"follow_vehicle": moto_node,
+			"blend_to_gameplay": true,
+			"speaker": "",
+			"text": "",
+			"duration": 8.4,
 		},
 	]
-	cutscene_player.start_logo_opening(film_shots)
+	cutscene_player.start_logo_opening(film_shots, _on_intro_finished)
+
+
+func _on_intro_finished() -> void:
+	intro_moto_active = false
+	if moto_node == null:
+		return
+	moto_node.cutscene_autopilot = false
+	moto_node.cutscene_locked = false
+	moto_node.cutscene_steer_input = 0.0
+	moto_node.cutscene_throttle = 0.0
+	moto_node.cutscene_brake = 0.0
+
+	# Si el jugador salto la intro con [Espacio] antes de que Stiven llegara a su casa, lo deja ubicado frente al garaje.
+	if moto_node.global_position.distance_to(INTRO_MOTO_ARRIVE) > 14.0:
+		var ride_dir := (INTRO_MOTO_ARRIVE - INTRO_MOTO_START).normalized()
+		moto_node.global_position = INTRO_MOTO_ARRIVE
+		moto_node.rotation = Vector3(0.0, atan2(ride_dir.x, ride_dir.z), 0.0)
+		if moto_node is RigidBody3D:
+			moto_node.linear_velocity = Vector3.ZERO
+			moto_node.angular_velocity = Vector3.ZERO
+	if moto_node.has_method("_sync_camera_behind_car"):
+		moto_node._sync_camera_behind_car()
+	var vcam: Camera3D = moto_node.get("camera") as Camera3D
+	if vcam != null:
+		vcam.make_current()
+
+
+func _physics_process(_delta: float) -> void:
+	if not intro_moto_active or moto_node == null or cutscene_player == null or not cutscene_player.is_playing:
+		return
+
+	# Durante el logo y las 2 primeras tomas aereas mantiene la moto quieta lista para arrancar en Toma 3.
+	if cutscene_player.is_logo_intro or cutscene_player.current_shot < 2:
+		moto_node.cutscene_steer_input = 0.0
+		moto_node.cutscene_throttle = 0.0
+		moto_node.cutscene_brake = moto_node.parking_brake * 2.0
+		return
+
+	var seg := INTRO_MOTO_ARRIVE - INTRO_MOTO_START
+	seg.y = 0.0
+	var seg_len := seg.length()
+	var seg_dir := seg / maxf(seg_len, 0.01)
+
+	var rel := moto_node.global_position - INTRO_MOTO_START
+	rel.y = 0.0
+	var along := clampf(rel.dot(seg_dir), 0.0, seg_len)
+	var lookahead := INTRO_MOTO_START + seg_dir * minf(along + 7.5, seg_len + 4.0)
+	var to_lh := lookahead - moto_node.global_position
+	to_lh.y = 0.0
+	if to_lh.length_squared() > 0.05:
+		var local_left: float = moto_node.global_basis.x.dot(to_lh.normalized())
+		moto_node.cutscene_steer_input = clampf(local_left * 2.0, -0.35, 0.35)
+	else:
+		moto_node.cutscene_steer_input = 0.0
+
+	var rem := seg_len - along
+	var cur_kmh: float = moto_node.get_speed_kmh()
+	var target_kmh := 21.5
+	if rem < 16.0:
+		target_kmh = lerpf(0.0, 21.5, clampf((rem - 1.2) / 14.8, 0.0, 1.0))
+
+	if rem <= 1.2 or target_kmh <= 0.5:
+		moto_node.cutscene_throttle = 0.0
+		moto_node.cutscene_brake = moto_node.service_brake * 0.9
+	elif cur_kmh < target_kmh - 0.6:
+		moto_node.cutscene_brake = 0.0
+		moto_node.cutscene_throttle = clampf((target_kmh - cur_kmh) / 11.0, 0.22, 0.68)
+	elif cur_kmh > target_kmh + 2.0:
+		moto_node.cutscene_throttle = 0.0
+		moto_node.cutscene_brake = moto_node.service_brake * 0.45
+	else:
+		moto_node.cutscene_brake = 0.0
+		moto_node.cutscene_throttle = 0.14
 
 
 func _start_mission_1() -> void:

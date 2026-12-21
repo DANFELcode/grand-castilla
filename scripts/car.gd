@@ -63,6 +63,11 @@ var ai_bypass_timer := 0.0
 static var _veh_scene_cache: Dictionary = {}
 var custom_model_root: Node3D = null
 var passenger: Node3D = null
+var cutscene_locked := false
+var cutscene_autopilot := false
+var cutscene_steer_input := 0.0
+var cutscene_throttle := 0.0
+var cutscene_brake := 0.0
 
 
 func _ready() -> void:
@@ -161,7 +166,7 @@ func start_traffic_ai(nodes_data: Array, neighbors_data: Array, start_idx: int, 
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if driver == null:
+	if driver == null or cutscene_locked:
 		return
 
 	if event.is_action_pressed("ui_cancel"):
@@ -255,12 +260,12 @@ func _physics_process(delta: float) -> void:
 	var speed_ratio := clampf(speed_kmh / max_speed_kmh, 0.0, 1.0)
 
 	var steer_limit := lerpf(low_speed_steer, high_speed_steer, speed_ratio)
-	var steer_input := Input.get_axis("move_right", "move_left")
+	var steer_input := cutscene_steer_input if cutscene_autopilot else Input.get_axis("move_right", "move_left")
 	var current_steer_rate := steer_speed * 2.2 if is_zero_approx(steer_input) else steer_speed
 	steering = move_toward(steering, steer_input * steer_limit, current_steer_rate * delta)
 
-	var throttle := Input.get_action_strength("move_forward")
-	var reverse_in := Input.get_action_strength("move_backward")
+	var throttle := cutscene_throttle if cutscene_autopilot else Input.get_action_strength("move_forward")
+	var reverse_in := 0.0 if cutscene_autopilot else Input.get_action_strength("move_backward")
 
 	if is_disabled:
 		engine_force = 0.0
@@ -269,6 +274,12 @@ func _physics_process(delta: float) -> void:
 
 	engine_force = 0.0
 	brake = 0.0
+
+	if cutscene_autopilot and cutscene_brake > 0.0:
+		brake = cutscene_brake
+		wheel_bl.wheel_friction_slip = base_rear_slip
+		wheel_br.wheel_friction_slip = base_rear_slip
+		return
 
 	if throttle > 0.0:
 		if forward_speed < -1.0:
@@ -281,7 +292,7 @@ func _physics_process(delta: float) -> void:
 		elif speed_kmh < max_reverse_kmh:
 			engine_force = -reverse_force * reverse_in
 
-	if Input.is_action_pressed("handbrake"):
+	if not cutscene_autopilot and Input.is_action_pressed("handbrake"):
 		if throttle > 0.0:
 			engine_force *= 0.45
 			wheel_bl.brake = handbrake_force * 0.2
@@ -597,8 +608,10 @@ func _explode() -> void:
 		return
 	is_exploded = true
 	is_disabled = true
+	ai_active = false
+	remove_from_group("traffic_vehicles")
 	engine_force = 0.0
-	brake = parking_brake
+	brake = parking_brake * 2.5
 	SoundFX.play_explosion(global_position)
 	apply_central_impulse(Vector3(randf_range(-1.5, 1.5), 4.5, randf_range(-1.5, 1.5)) * mass)
 

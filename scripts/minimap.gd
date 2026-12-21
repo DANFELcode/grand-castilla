@@ -2,7 +2,8 @@ extends Control
 
 const ROAD_DATA_PATH := "res://data/castilla_roads.json"
 const CAI_POS := Vector2(121.0, -76.0)
-const CLINIC_POS := Vector2(173.0, 140.0)
+const CLINIC_POS := Vector2(198.44, 145.41)
+const HOME_POS := Vector2(-56.70, -151.83)
 
 @export var radar_range := 125.0
 
@@ -99,6 +100,21 @@ func _draw() -> void:
 		draw_rect(Rect2(clinic_pt - Vector2(4.5, 4.5), Vector2(9.0, 9.0)), Color(0.96, 0.96, 0.96), true)
 		draw_line(clinic_pt + Vector2(-3.0, 0.0), clinic_pt + Vector2(3.0, 0.0), Color(0.88, 0.14, 0.14), 2.0)
 		draw_line(clinic_pt + Vector2(0.0, -3.0), clinic_pt + Vector2(0.0, 3.0), Color(0.88, 0.14, 0.14), 2.0)
+
+	# Icono de Casa de Stiven (Calle 8F # 79C-04) estilo Safehouse de GTA.
+	var home_pt := _world_to_radar(HOME_POS, origin_xz, cam_yaw, center, scale_px)
+	if rect.grow(-6.0).has_point(home_pt):
+		var h_poly := PackedVector2Array([
+			home_pt + Vector2(0.0, -5.5),
+			home_pt + Vector2(5.2, -1.0),
+			home_pt + Vector2(3.8, -1.0),
+			home_pt + Vector2(3.8, 4.5),
+			home_pt + Vector2(-3.8, 4.5),
+			home_pt + Vector2(-3.8, -1.0),
+			home_pt + Vector2(-5.2, -1.0),
+		])
+		draw_colored_polygon(h_poly, Color(0.22, 0.88, 0.38))
+		draw_polyline(h_poly, Color(0.05, 0.08, 0.06), 1.4, true)
 
 	# Buses SITP (azul).
 	for bus in get_tree().get_nodes_in_group("sitp_buses"):

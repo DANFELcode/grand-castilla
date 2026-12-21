@@ -470,6 +470,32 @@ def build() -> None:
             add_extruded_polygon(target_bm, pts, -0.10, h)
             add_polygon_windows(bm_windows, pts, min(levels, 15), floor_h=3.0)
 
+    # Reserva exacta del frente norte de Calle 8B entre Cra 78 y # 77-32 para Clinica Michel Beltran y locales vecinos reales.
+    _c8b_ax, _c8b_ay = 173.180, -139.590
+    _c8b_bx, _c8b_by = 226.390, -165.960
+    _c8b_len = math.hypot(_c8b_bx - _c8b_ax, _c8b_by - _c8b_ay)
+    _ux, _uy = (_c8b_bx - _c8b_ax) / _c8b_len, (_c8b_by - _c8b_ay) / _c8b_len
+    _nx, _ny = -_uy, _ux
+    exclusion_polys.append([
+        (_c8b_ax + _ux * 8.70 + _nx * 4.20, _c8b_ay + _uy * 8.70 + _ny * 4.20),
+        (_c8b_ax + _ux * 31.45 + _nx * 4.20, _c8b_ay + _uy * 31.45 + _ny * 4.20),
+        (_c8b_ax + _ux * 31.45 + _nx * 13.45, _c8b_ay + _uy * 31.45 + _ny * 13.45),
+        (_c8b_ax + _ux * 8.70 + _nx * 13.45, _c8b_ay + _uy * 8.70 + _ny * 13.45),
+    ])
+
+    # Reserva exacta en Calle 8F esquina oriental con Peatonal Cra 79C para la casa de arriendo de Stiven y su vecino derecho real.
+    _c8f_ax, _c8f_ay = -66.40, 153.20
+    _c8f_bx, _c8f_by = 12.40, 94.50
+    _c8f_len = math.hypot(_c8f_bx - _c8f_ax, _c8f_by - _c8f_ay)
+    _fux, _fuy = (_c8f_bx - _c8f_ax) / _c8f_len, (_c8f_by - _c8f_ay) / _c8f_len
+    _fnx, _fny = -_fuy, _fux
+    exclusion_polys.append([
+        (_c8f_ax + _fux * 3.10 + _fnx * 4.00, _c8f_ay + _fuy * 3.10 + _fny * 4.00),
+        (_c8f_ax + _fux * 20.55 + _fnx * 4.00, _c8f_ay + _fuy * 20.55 + _fny * 4.00),
+        (_c8f_ax + _fux * 20.55 + _fnx * 16.60, _c8f_ay + _fuy * 20.55 + _fny * 16.60),
+        (_c8f_ax + _fux * 3.10 + _fnx * 16.60, _c8f_ay + _fuy * 3.10 + _fny * 16.60),
+    ])
+
     CELL = 20.0
     road_grid: dict[tuple[int, int], list[tuple[float, float, float, float, float]]] = {}
     for ax, ay, bx, by, hrw, _hw, _t in road_segments:

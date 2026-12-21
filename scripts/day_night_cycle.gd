@@ -16,7 +16,6 @@ func _ready() -> void:
 	add_to_group("day_night")
 	time_of_day = start_hour
 	_spawn_street_lights()
-	_spawn_landmark_signs()
 	_spawn_bogota_horizon()
 	_update_lighting()
 
@@ -111,27 +110,15 @@ func _spawn_street_lights() -> void:
 		omni.distance_fade_length = 25.0
 		lamps_container.add_child(omni)
 
+	# Luz nocturna suave en el zaguan de la Clinica Michel Beltran (Calle 8B # 77-32).
+	var clinic_light := OmniLight3D.new()
+	clinic_light.position = Vector3(198.25, 2.75, 145.80)
+	clinic_light.light_color = Color(0.90, 0.96, 1.0)
+	clinic_light.light_energy = 1.6
+	clinic_light.omni_range = 10.0
+	lamps_container.add_child(clinic_light)
+
 	lamps_container.visible = false
-
-
-func _spawn_landmark_signs() -> void:
-	var signs: Array[Dictionary] = [
-		{"text": "CAI CASTILLA\nPOLICIA NACIONAL", "pos": Vector3(121.0, 5.4, -76.0), "color": Color(0.20, 0.92, 0.38)},
-		{"text": "PARQUE DE CASTILLA", "pos": Vector3(45.0, 5.2, -35.0), "color": Color(0.95, 0.96, 0.92)},
-		{"text": "CARULLA CASTILLA", "pos": Vector3(185.0, 8.2, -95.0), "color": Color(0.28, 0.88, 0.32)},
-		{"text": "CLINICA MICHEL BELTRAN\n(IPS - CALLE 8B # 77-32)", "pos": Vector3(173.0, 5.4, 140.0), "color": Color(0.95, 0.32, 0.32)},
-		{"text": "PARQUE CALLE 7C / 7D\n(TERRITORIO LOS URBANOS)", "pos": Vector3(-305.0, 5.2, 302.0), "color": Color(1.0, 0.72, 0.22)},
-	]
-	for s in signs:
-		var lbl := Label3D.new()
-		lbl.text = String(s["text"])
-		lbl.font_size = 72
-		lbl.outline_size = 16
-		lbl.modulate = s["color"]
-		lbl.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-		lbl.no_depth_test = false
-		lbl.position = s["pos"]
-		add_child(lbl)
 
 
 func _spawn_bogota_horizon() -> void:

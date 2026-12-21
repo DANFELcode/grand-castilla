@@ -18,6 +18,7 @@ var current_shot := 0
 var shot_elapsed := 0.0
 var total_elapsed := 0.0
 var music_started := false
+var music_fading_out := false
 var on_done_cb: Callable = Callable()
 var play_music := false
 
@@ -198,9 +199,13 @@ func start_logo_opening(followup_shots: Array[Dictionary] = [], done_cb: Callabl
 	is_logo_intro = true
 	total_elapsed = 0.0
 	music_started = false
+	music_fading_out = false
 	play_music = true
 	on_done_cb = done_cb
 
+	cam.fov = 58.0
+	top_bar.offset_bottom = 68.0
+	bot_bar.offset_top = -84.0
 	SoundFX.set_ambient_muted(true)
 	black_bg.visible = true
 	black_bg.modulate.a = 1.0
@@ -236,9 +241,13 @@ func start_cutscene(shot_list: Array[Dictionary], done_cb: Callable = Callable()
 	total_elapsed = 0.0
 	on_done_cb = done_cb
 	play_music = with_music
+	music_fading_out = false
 	is_logo_intro = false
 	is_playing = true
 
+	cam.fov = 58.0
+	top_bar.offset_bottom = 68.0
+	bot_bar.offset_top = -84.0
 	black_bg.visible = false
 	logo_box.visible = false
 	top_bar.visible = true
@@ -257,15 +266,23 @@ func stop_cutscene() -> void:
 	is_playing = false
 	is_logo_intro = false
 	ui_layer.visible = false
+	cam.fov = 58.0
+	top_bar.offset_bottom = 68.0
+	bot_bar.offset_top = -84.0
 	SoundFX.set_ambient_muted(false)
-	if play_music:
+	if play_music and not music_fading_out:
 		SoundFX.stop_intro_music()
 	if player != null:
 		player.set_physics_process(true)
 		player.set_process_unhandled_input(true)
-		var pcam: Camera3D = player.find_child("Camera3D", true, false) as Camera3D
-		if pcam != null:
-			pcam.make_current()
+		if player.get("in_vehicle") and player.get("current_vehicle") != null:
+			var vcam: Camera3D = player.current_vehicle.get("camera") as Camera3D
+			if vcam != null:
+				vcam.make_current()
+		else:
+			var pcam: Camera3D = player.find_child("Camera3D", true, false) as Camera3D
+			if pcam != null:
+				pcam.make_current()
 	cutscene_finished.emit()
 	if on_done_cb.is_valid():
 		var cb := on_done_cb
@@ -356,12 +373,17 @@ func _process(delta: float) -> void:
 		dur = maxf(float(s.get("duration", 4.0)), 0.5)
 	_apply_shot(clampf(shot_elapsed / dur, 0.0, 1.0))
 
-	# Fundido suave tipo cine (0.75s) al entrar y salir de cada toma para transiciones elegantes sin cortes secos.
+	# Fundido suave tipo cine (0.75s) entre tomas; si la toma final empalma directo con gameplay, no oscurece al final.
+	var is_gameplay_blend := bool(s.get("blend_to_gameplay", false))
+	if is_gameplay_blend and play_music and not music_fading_out and shot_elapsed >= maxf(dur - 2.4, 0.5):
+		music_fading_out = true
+		SoundFX.stop_intro_music()
+
 	var fade_d := 0.75
 	var alpha := 0.0
 	if current_shot > 0 and shot_elapsed < fade_d:
 		alpha = 1.0 - clampf(shot_elapsed / fade_d, 0.0, 1.0)
-	elif shot_elapsed > dur - fade_d:
+	elif not is_gameplay_blend and shot_elapsed > dur - fade_d:
 		alpha = clampf((shot_elapsed - (dur - fade_d)) / fade_d, 0.0, 1.0)
 	black_bg.visible = alpha > 0.005
 	black_bg.modulate.a = alpha
@@ -369,17 +391,56 @@ func _process(delta: float) -> void:
 
 func _apply_shot(t: float) -> void:
 	var s: Dictionary = shots[current_shot]
+	var speaker: String = String(s.get("speaker", ""))
+	var txt: String = String(s.get("text", ""))
+	sub_label.text = ("%s: %s" % [speaker, txt]) if speaker != "" else txt
+
+	# Toma viva siguiendo a Stiven en su moto y acoplandose sin cortes a la camara real de juego.
+	if s.has("follow_vehicle") and is_instance_valid(s["follow_vehicle"]):
+		var veh: Node3D = s["follow_vehicle"]
+		var vpos: Vector3 = veh.global_position
+		var vfwd := Vector3(veh.global_basis.z.x, 0.0, veh.global_basis.z.z).normalized()
+		if vfwd.length_squared() < 0.001:
+			vfwd = Vector3(0.802, 0.0, 0.597).normalized()
+		var vright := vfwd.cross(Vector3.UP).normalized()
+
+		# Primera mitad: travelling bajo por el costado de la calle encuadrando a Stiven y su casa blanca de fondo.
+		var track_pos := vpos + vfwd * 4.3 + vright * 2.45 + Vector3(0.0, 1.42, 0.0)
+		var track_look := vpos + Vector3(0.0, 1.18, 0.0) - vright * 0.65
+
+		if not bool(s.get("blend_to_gameplay", false)) or t <= 0.46:
+			cam.fov = 58.0
+			cam.global_position = track_pos
+			cam.look_at(track_look, Vector3.UP)
+			return
+
+		if veh.has_method("_sync_camera_behind_car"):
+			veh._sync_camera_behind_car()
+		var vcam: Camera3D = veh.get("camera") as Camera3D
+		var u := clampf((t - 0.46) / 0.54, 0.0, 1.0)
+		var b := u * u * (3.0 - 2.0 * u)
+
+		var end_pos: Vector3 = vcam.global_position if vcam != null else (vpos - vfwd * 4.1 + Vector3(0.0, 2.3, 0.0))
+		var end_look: Vector3 = (vcam.global_position - vcam.global_basis.z * 12.0) if vcam != null else (vpos + vfwd * 10.0 + Vector3(0.0, 1.1, 0.0))
+
+		# Arco suave por el lado abierto de la calle (perfil completo de Stiven frente a su casa -> espalda del jugador).
+		cam.global_position = track_pos.lerp(end_pos, b) + vright * (sin(b * PI) * 2.35)
+		cam.look_at(track_look.lerp(end_look, b), Vector3.UP)
+		if vcam != null:
+			cam.global_basis = cam.global_basis.slerp(vcam.global_basis, b * b)
+			cam.fov = lerpf(58.0, vcam.fov, b)
+		top_bar.offset_bottom = lerpf(68.0, 0.0, b)
+		bot_bar.offset_top = lerpf(-84.0, 0.0, b)
+		return
+
 	# Movimiento lineal constante de camara de cine (evita frenones artificiales entre tomas).
 	var from_p: Vector3 = s["from_pos"]
 	var to_p: Vector3 = s["to_pos"]
 	var look_f: Vector3 = s["look_from"]
 	var look_t: Vector3 = s["look_to"]
+	cam.fov = 58.0
 	cam.global_position = from_p.lerp(to_p, t)
 	cam.look_at(look_f.lerp(look_t, t), Vector3.UP)
-
-	var speaker: String = String(s.get("speaker", ""))
-	var txt: String = String(s.get("text", ""))
-	sub_label.text = ("%s: %s" % [speaker, txt]) if speaker != "" else txt
 
 
 func _apply_spline(u: float) -> void:

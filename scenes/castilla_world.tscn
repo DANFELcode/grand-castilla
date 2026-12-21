@@ -10,6 +10,8 @@
 [ext_resource type="Script" uid="uid://bvv626jm0oxw2" path="res://scripts/traffic_spawner.gd" id="8_jot8l"]
 [ext_resource type="Script" uid="uid://dk4l73fmey1ib" path="res://scripts/wanted_system.gd" id="9_o8sux"]
 [ext_resource type="Script" path="res://scripts/story_manager.gd" id="10_story"]
+[ext_resource type="PackedScene" path="res://assets/models/clinica_michel_beltran.glb" id="11_clinica"]
+[ext_resource type="PackedScene" path="res://assets/models/casa_stiven.glb" id="12_casa_stiven"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_061ds"]
 sky_horizon_color = Color(0.66224277, 0.6717428, 0.6867428, 1)
@@ -35,11 +37,15 @@ shadow_enabled = true
 
 [node name="castilla_barrio" parent="." unique_id=709956586 instance=ExtResource("1_n67kt")]
 
+[node name="clinica_michel_beltran" parent="." instance=ExtResource("11_clinica")]
+
+[node name="casa_stiven" parent="." instance=ExtResource("12_casa_stiven")]
+
 [node name="Player" parent="." unique_id=1694813994 instance=ExtResource("2_6gbgv")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 125, 0.5, -59)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -118.6, 0.5, -189.8)
 
 [node name="Moto" parent="." unique_id=755124586 instance=ExtResource("4_jot8l")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 120, 0.6, -62)
+transform = Transform3D(0.591398, 0, 0.806379, 0, 1, 0, -0.806379, 0, 0.591398, -118.6, 0.42, -189.8)
 
 [node name="HUD" parent="." unique_id=1588260439 instance=ExtResource("5_o8sux")]
 

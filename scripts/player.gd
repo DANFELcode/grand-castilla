@@ -522,8 +522,14 @@ func take_damage(amount: float) -> void:
 		health = max_health
 		current_ammo = mag_size
 		reserve_ammo = 48
-		# Reaparece frente a la Clinica Michel Beltran (IPS - Calle 8B # 77-32).
-		global_position = Vector3(173.0, 0.5, 140.0)
+		# Reaparece en el anden frente a la entrada real de la Clinica Michel Beltran (Calle 8B # 77-32).
+		global_position = Vector3(197.89, 0.35, 146.53)
+		velocity = Vector3.ZERO
+		var out_yaw := atan2(0.44405, -0.89600)
+		if visual != null:
+			visual.rotation.y = out_yaw
+		if camera_pivot != null:
+			camera_pivot.rotation.y = out_yaw
 
 
 func _check_vehicle_impact(delta: float) -> void:

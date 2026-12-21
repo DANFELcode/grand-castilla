@@ -12,5 +12,7 @@ exports/
 assets/characters/*_raw/
 assets/vehicles_raw/
 assets/weapons_raw/
+assets/textures/clinica_raw/
+assets/textures/casa_stiven_raw/
 tools/__pycache__/
 LORE_PRIVADO.md
