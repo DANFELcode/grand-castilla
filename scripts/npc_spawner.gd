@@ -58,6 +58,20 @@ func _try_spawn_pedestrian() -> void:
 			if col is Node:
 				surf_name = col.name + (col.get_parent().name if col.get_parent() != null else "")
 			if pos.y >= -0.05 and pos.y < 0.25 and not ("Asfalto_Vias" in surf_name):
+				# Evita spawnear peatones en separadores verdes angostos rodeados de asfalto (como la Av. Calle 8).
+				var safe_sides := 0
+				for off in [Vector2(2.2, 0.0), Vector2(-2.2, 0.0), Vector2(0.0, 2.2), Vector2(0.0, -2.2)]:
+					var q2 := PhysicsRayQueryParameters3D.create(Vector3(sx + off.x, 12.0, sz + off.y), Vector3(sx + off.x, -1.0, sz + off.y))
+					var h2 := space.intersect_ray(q2)
+					if not h2.is_empty():
+						var c2 = h2["collider"]
+						var s2 := ""
+						if c2 is Node:
+							s2 = c2.name + (c2.get_parent().name if c2.get_parent() != null else "")
+						if not ("Asfalto_Vias" in s2) and h2["position"].y < 0.35:
+							safe_sides += 1
+				if safe_sides < 2:
+					continue
 				var ped := PEDESTRIAN_SCENE.instantiate()
 				get_tree().current_scene.add_child(ped)
 				ped.global_position = Vector3(pos.x, pos.y + 0.08, pos.z)

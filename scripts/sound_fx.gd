@@ -6,6 +6,7 @@ var gunshot_stream: AudioStreamWAV
 var explosion_stream: AudioStreamWAV
 var reload_stream: AudioStreamWAV
 var punch_stream: AudioStreamWAV
+var app_notif_stream: AudioStreamWAV
 var engine_stream: AudioStreamWAV
 var siren_stream: AudioStreamWAV
 var ambient_stream: AudioStreamWAV
@@ -19,6 +20,7 @@ func _ready() -> void:
 	explosion_stream = _build_explosion()
 	reload_stream = _build_reload()
 	punch_stream = _build_punch()
+	app_notif_stream = _build_app_notification()
 	engine_stream = _build_engine_loop()
 	siren_stream = _build_siren_loop()
 	ambient_stream = _build_city_ambient()
@@ -53,17 +55,26 @@ func set_ambient_muted(muted: bool) -> void:
 		ambient_player.volume_db = -60.0 if muted else -22.0
 
 
-func stop_intro_music() -> void:
+func stop_intro_music(fade_time: float = 2.2) -> void:
 	if ambient_player != null:
 		var tw_amb := create_tween()
-		tw_amb.tween_property(ambient_player, "volume_db", -22.0, 2.0)
+		tw_amb.tween_property(ambient_player, "volume_db", -22.0, minf(fade_time, 2.0))
 	if intro_music_player != null and intro_music_player.playing:
 		var tw := create_tween()
-		tw.tween_property(intro_music_player, "volume_db", -42.0, 2.2)
+		tw.tween_property(intro_music_player, "volume_db", -42.0, maxf(fade_time, 0.15))
 		tw.finished.connect(func():
 			if is_instance_valid(intro_music_player):
 				intro_music_player.stop()
 		)
+
+
+func play_app_notification() -> void:
+	var p := AudioStreamPlayer.new()
+	p.stream = app_notif_stream
+	p.volume_db = -1.5
+	add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
 
 
 func play_gunshot(pos: Vector3, is_player: bool = false, pitch_mult: float = 1.0) -> void:
@@ -198,6 +209,28 @@ func _build_punch() -> AudioStreamWAV:
 		lp = lerpf(lp, randf_range(-1.0, 1.0), 0.04)
 		var whoosh := lp * atk * exp(-t * 22.0) * 0.22
 		samples[i] = clampf((thud + whoosh) * 0.9, -1.0, 1.0)
+	return _make_wav(samples, false)
+
+
+func _build_app_notification() -> AudioStreamWAV:
+	# Doble campana limpia de app de domicilios (La5 880 Hz -> Mi6 1318.5 Hz con armonico cristalino).
+	var dur := 0.52
+	var n := int(MIX_RATE * dur)
+	var samples := PackedFloat32Array()
+	samples.resize(n)
+	for i in range(n):
+		var t := float(i) / float(MIX_RATE)
+		var val := 0.0
+		if t >= 0.0 and t < 0.28:
+			var atk1 := minf(t / 0.006, 1.0)
+			var env1 := atk1 * exp(-t * 14.5)
+			val += (sin(TAU * 880.0 * t) * 0.72 + sin(TAU * 1760.0 * t) * 0.20) * env1
+		if t >= 0.11:
+			var t2 := t - 0.11
+			var atk2 := minf(t2 / 0.006, 1.0)
+			var env2 := atk2 * exp(-t2 * 9.5)
+			val += (sin(TAU * 1318.51 * t2) * 0.76 + sin(TAU * 2637.02 * t2) * 0.18) * env2
+		samples[i] = clampf(val * 0.72, -1.0, 1.0)
 	return _make_wav(samples, false)
 
 

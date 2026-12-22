@@ -52,14 +52,23 @@ var ai_active := false
 var is_traffic_vehicle := false
 var road_nodes: Array = []
 var road_neighbors: Array = []
+var road_edge_widths: Array = []
+var road_edge_oneway: Array = []
+var road_edge_bus_ok: Array = []
+var road_is_intersection: Array = []
 var prev_node_idx := -1
 var target_node_idx := -1
+var planned_next_idx := -1
 var ai_cruise_kmh := 34.0
 var ai_lane_offset := 2.0
 var ai_stuck_timer := 0.0
+var ai_wedged_total := 0.0
+var ai_mutual_wait := 0.0
+var ai_creep_timer := 0.0
+var ai_blocked_by_conflict := false
+var ai_conflict_other_id := 0
 var ai_reverse_timer := 0.0
-var ai_yield_timer := 0.0
-var ai_bypass_timer := 0.0
+var ai_reverse_steer := 0.0
 static var _veh_scene_cache: Dictionary = {}
 var custom_model_root: Node3D = null
 var passenger: Node3D = null
@@ -153,14 +162,29 @@ func apply_traffic_paint() -> void:
 		_attach_vehicle_model("res://assets/vehicles/sedan_euv.glb", 0.0)
 
 
-func start_traffic_ai(nodes_data: Array, neighbors_data: Array, start_idx: int, next_idx: int) -> void:
+func start_traffic_ai(
+	nodes_data: Array,
+	neighbors_data: Array,
+	start_idx: int,
+	next_idx: int,
+	widths_data: Array = [],
+	oneway_data: Array = [],
+	bus_ok_data: Array = [],
+	inter_data: Array = []
+) -> void:
 	is_traffic_vehicle = true
 	ai_active = true
 	road_nodes = nodes_data
 	road_neighbors = neighbors_data
+	road_edge_widths = widths_data
+	road_edge_oneway = oneway_data
+	road_edge_bus_ok = bus_ok_data
+	road_is_intersection = inter_data
 	prev_node_idx = start_idx
 	target_node_idx = next_idx
-	ai_cruise_kmh = randf_range(28.0, 42.0)
+	planned_next_idx = _choose_outgoing_node(target_node_idx, prev_node_idx)
+	ai_lane_offset = _get_edge_lane_offset(prev_node_idx, target_node_idx)
+	ai_cruise_kmh = randf_range(28.0, 38.0)
 	brake = 0.0
 	add_to_group("traffic_vehicles")
 
@@ -308,161 +332,482 @@ func _physics_process(delta: float) -> void:
 		wheel_br.wheel_friction_slip = base_rear_slip
 
 
+func _get_edge_lane_offset(u_idx: int, v_idx: int) -> float:
+	var is_bus := mass > 3000.0
+	var width := 8.5 if is_bus else 7.4
+	var oneway := false
+	if u_idx >= 0 and u_idx < road_neighbors.size():
+		var nbs: Array = road_neighbors[u_idx]
+		var k := nbs.find(v_idx)
+		if k >= 0:
+			if u_idx < road_edge_widths.size() and k < road_edge_widths[u_idx].size():
+				width = float(road_edge_widths[u_idx][k])
+			if u_idx < road_edge_oneway.size() and k < road_edge_oneway[u_idx].size():
+				oneway = bool(road_edge_oneway[u_idx][k])
+	if oneway:
+		if width >= 10.0:
+			return 1.65
+		if width >= 8.0:
+			return 1.15
+		return 0.0
+	if width >= 12.0:
+		return 2.65 if is_bus else 2.55
+	if width >= 9.8:
+		return 2.15
+	if width >= 8.2:
+		return 2.00 if is_bus else 1.95
+	return 1.68
+
+
 func _process_traffic_ai(delta: float) -> void:
 	if target_node_idx < 0 or target_node_idx >= road_nodes.size():
 		ai_active = false
 		return
 
-	var p_prev: Array = road_nodes[prev_node_idx] if prev_node_idx >= 0 else road_nodes[target_node_idx]
+	var is_bus := mass > 3000.0
+	var my_front_z := 5.75 if is_bus else 2.30
+	var my_half_w := 1.34 if is_bus else 0.88
+	var my_wheelbase := 4.70 if is_bus else 2.65
+
+	if planned_next_idx < 0 or planned_next_idx >= road_nodes.size():
+		planned_next_idx = _choose_outgoing_node(target_node_idx, prev_node_idx)
+
+	var p_prev: Array = road_nodes[prev_node_idx] if (prev_node_idx >= 0 and prev_node_idx < road_nodes.size()) else road_nodes[target_node_idx]
 	var p_curr: Array = road_nodes[target_node_idx]
-	var prev_pos := Vector3(p_prev[0], global_position.y, p_prev[1])
-	var raw_target := Vector3(p_curr[0], global_position.y, p_curr[1])
+	var prev_pos := Vector3(float(p_prev[0]), global_position.y, float(p_prev[1]))
+	var raw_target := Vector3(float(p_curr[0]), global_position.y, float(p_curr[1]))
 
 	var seg_dir := raw_target - prev_pos
 	seg_dir.y = 0.0
 	var seg_len := seg_dir.length()
-	var seg_fwd := seg_dir / seg_len if seg_len > 1.0 else Vector3.FORWARD
+	var seg_fwd := seg_dir / seg_len if seg_len > 0.5 else Vector3(global_basis.z.x, 0.0, global_basis.z.z).normalized()
 	var seg_right := seg_fwd.cross(Vector3.UP).normalized()
-	var lane_end := raw_target + seg_right * ai_lane_offset
+	ai_lane_offset = _get_edge_lane_offset(prev_node_idx, target_node_idx)
 
-	var dist_to_end := global_position.distance_to(lane_end)
-	var arrive_dist := 6.5 if mass > 3000.0 else 5.0
-	if dist_to_end < arrive_dist:
-		_pick_next_road_node()
+	var next_fwd := seg_fwd
+	var next_right := seg_right
+	var next_offset := ai_lane_offset
+	if planned_next_idx >= 0 and planned_next_idx < road_nodes.size():
+		var p_next: Array = road_nodes[planned_next_idx]
+		var next_pos := Vector3(float(p_next[0]), global_position.y, float(p_next[1]))
+		var ndir := next_pos - raw_target
+		ndir.y = 0.0
+		if ndir.length_squared() > 0.25:
+			next_fwd = ndir.normalized()
+			next_right = next_fwd.cross(Vector3.UP).normalized()
+			next_offset = _get_edge_lane_offset(target_node_idx, planned_next_idx)
+
+	var turn_dot := clampf(seg_fwd.dot(next_fwd), -1.0, 1.0)
+	var turn_cross := seg_fwd.cross(next_fwd).y
+
+	var along_now := (global_position - prev_pos).dot(seg_fwd)
+	# Nunca inicia el giro 10m antes de la esquina: espera a entrar a la caja del cruce para no cortar andenes ni chocar casas.
+	var switch_before := 3.5
+	if turn_dot <= 0.72:
+		if turn_cross < -0.25:
+			# Giro a la derecha: cambia al tramo saliente justo al cruzar la linea de esquina.
+			switch_before = 4.8 if is_bus else 4.0
+		elif turn_cross > 0.25:
+			# Giro a la izquierda: avanza hasta el centro del cruce antes de girar.
+			switch_before = 2.4 if is_bus else 1.8
+
+	var s_switch := maxf(2.0, seg_len - switch_before)
+	var lane_end := prev_pos + seg_fwd * s_switch + seg_right * ai_lane_offset
+
+	if along_now >= s_switch or global_position.distance_to(lane_end) < (3.4 if is_bus else 2.6):
+		_advance_to_planned_node()
 		return
 
+	# Maniobra corta de desatasco solo si hubo choque fisico y el espacio trasero esta 100% libre.
 	if ai_reverse_timer > 0.0:
 		ai_reverse_timer -= delta
-		steering = move_toward(steering, 0.42, 4.2 * delta)
-		engine_force = -reverse_force * 0.65
+		if not _is_rear_clear(my_front_z, my_half_w):
+			ai_reverse_timer = 0.0
+			engine_force = 0.0
+			brake = service_brake * 1.5
+			return
+		steering = move_toward(steering, ai_reverse_steer, 4.0 * delta)
+		engine_force = -reverse_force * 0.52
 		brake = 0.0
 		return
 
-	# Semaforo sincronizado en intersecciones (3+ salidas): alterna Norte-Sur y Este-Oeste cada 10s.
-	var is_panicking := ai_cruise_kmh > 60.0
-	var nbs_at_target: Array = road_neighbors[target_node_idx]
-	if not is_panicking and nbs_at_target.size() >= 3 and dist_to_end > 6.5 and dist_to_end < 14.5:
-		var ns_green := (int(Time.get_ticks_msec() / 10000) % 2) == 0
-		var going_ns := absf(seg_fwd.z) >= absf(seg_fwd.x)
-		if going_ns != ns_green:
-			engine_force = 0.0
-			brake = service_brake * 1.4
-			ai_stuck_timer = 0.0
-			return
+	# Pure-pursuit estricto sobre el carril actual (sin envolver antes de tiempo por encima de las esquinas).
+	var lookahead := (8.0 if along_now < 9.0 else 10.5) if is_bus else (5.8 if along_now < 8.0 else 8.0)
+	var s_look := clampf(along_now + lookahead, 0.0, seg_len)
+	var steer_target := prev_pos + seg_fwd * s_look + seg_right * ai_lane_offset
 
-	# Punto guia proyectado sobre el carril derecho para no invadir contravia en curvas.
-	var along := clampf((global_position - prev_pos).dot(seg_fwd) + 10.0, 0.0, seg_len)
-	var steer_target := prev_pos + seg_fwd * along + seg_right * ai_lane_offset
 	var local_target := to_local(steer_target)
-	var max_ai_steer := low_speed_steer if mass > 3000.0 else 0.48
-	var desired_steer := clampf(atan2(local_target.x, maxf(local_target.z, 1.2)), -max_ai_steer, max_ai_steer)
-	steering = move_toward(steering, desired_steer, 4.6 * delta)
+	var max_ai_steer := low_speed_steer if is_bus else 0.50
+	var desired_steer := clampf(atan2(local_target.x, maxf(local_target.z, 1.0)), -max_ai_steer, max_ai_steer)
 
-	if ai_bypass_timer > 0.0:
-		ai_bypass_timer -= delta
-	elif _check_obstacle_ahead():
+	# Sensor anti-paredes a 1.25m de altura (solo edificios/postes): desvia suavemente o frena antes de tocar cualquier fachada.
+	var wall_avoid := _check_wall_ahead(my_front_z, my_half_w)
+	if wall_avoid == 99.0:
 		engine_force = 0.0
 		brake = service_brake * 1.8
-		ai_stuck_timer = 0.0
-		ai_yield_timer += delta
-		# Rompe deadlocks si dos carros se bloquean mutuamente mas de 4s.
-		if ai_yield_timer > 4.0:
-			ai_yield_timer = 0.0
-			if (get_instance_id() % 2) == 0:
-				ai_bypass_timer = 2.2
-			else:
-				ai_reverse_timer = 1.1
+		if _is_rear_clear(my_front_z, my_half_w):
+			ai_reverse_steer = -signf(desired_steer) * 0.42 if absf(desired_steer) > 0.05 else -0.36
+			ai_reverse_timer = 0.95
 		return
+	elif absf(wall_avoid) > 0.01:
+		desired_steer = clampf(desired_steer + wall_avoid, -max_ai_steer, max_ai_steer)
+
+	steering = move_toward(steering, desired_steer, (3.8 if is_bus else 5.2) * delta)
+
+	# Evalua normas de transito (semaforos con fase de despeje, prioridad en cruce, giro izquierdo) y distancia de seguimiento ACC.
+	if ai_creep_timer > 0.0:
+		ai_creep_timer -= delta
+	var bumper_to_center := (raw_target - global_position).dot(seg_fwd) - my_front_z
+	var inter_cap := _evaluate_intersection_rules(raw_target, seg_fwd, turn_cross, bumper_to_center, is_bus)
+	var traffic_cap := _evaluate_traffic_ahead(my_front_z, my_half_w, my_wheelbase, is_bus)
+
+	var allowed_kmh := ai_cruise_kmh
+	if inter_cap < 0.0 or traffic_cap < 0.0:
+		allowed_kmh = -1.0
 	else:
-		ai_yield_timer = 0.0
+		allowed_kmh = minf(allowed_kmh, minf(inter_cap, traffic_cap))
+
+	# Resuelve bloqueos mutuos en esquinas estrechas: si dos carros opuestos/cruzados se frenan mutuamente > 2.4s (sin semaforo en rojo), uno avanza lento con prioridad.
+	if allowed_kmh < 0.0 and inter_cap >= 0.0 and ai_blocked_by_conflict:
+		ai_mutual_wait += delta
+		if ai_mutual_wait > 2.4:
+			if get_instance_id() < ai_conflict_other_id or ai_mutual_wait > 5.5:
+				ai_creep_timer = 1.9
+				ai_mutual_wait = 0.0
+				allowed_kmh = 9.5
+			elif ai_mutual_wait > 4.2 and _is_rear_clear(my_front_z, my_half_w):
+				ai_mutual_wait = 0.0
+				ai_reverse_steer = -signf(desired_steer) * 0.35 if absf(desired_steer) > 0.05 else 0.25
+				ai_reverse_timer = 0.95
+				return
+	else:
+		ai_mutual_wait = 0.0
+
+	# Desaceleracion anticipada antes de doblar una esquina (como conductores reales).
+	if turn_dot < 0.78 and bumper_to_center < 14.0:
+		var corner_spd := (14.5 if is_bus else 19.0) if turn_dot < 0.35 else (19.0 if is_bus else 25.0)
+		var approach_t := clampf((bumper_to_center - 2.0) / 12.0, 0.0, 1.0)
+		if allowed_kmh >= 0.0:
+			allowed_kmh = minf(allowed_kmh, lerpf(corner_spd, ai_cruise_kmh, approach_t))
+
+	if allowed_kmh < 0.0:
+		engine_force = 0.0
+		brake = service_brake * 1.85
+		ai_stuck_timer = 0.0
+		ai_wedged_total = 0.0
+		return
 
 	var speed_kmh := get_speed_kmh()
-	var turn_slowdown := 1.0 - clampf(absf(desired_steer) * 1.45, 0.0, 0.72)
-	var target_speed := ai_cruise_kmh * turn_slowdown
+	var turn_slowdown := 1.0 - clampf(absf(desired_steer) * 1.25, 0.0, 0.58)
+	var target_speed := minf(allowed_kmh, ai_cruise_kmh * turn_slowdown)
 
-	if speed_kmh < target_speed:
-		engine_force = max_engine_force * 0.52
-		brake = 0.0
-	elif speed_kmh > target_speed + 4.0:
+	if target_speed <= 1.2:
 		engine_force = 0.0
-		brake = service_brake * 0.6
-	else:
-		engine_force = 0.0
-		brake = 0.0
-
-	if speed_kmh < 2.0:
-		ai_stuck_timer += delta
-		if ai_stuck_timer > 2.2:
-			ai_stuck_timer = 0.0
-			ai_reverse_timer = 1.4
-	else:
+		brake = service_brake * 1.5
 		ai_stuck_timer = 0.0
-
-func _pick_next_road_node() -> void:
-	var nbs: Array = road_neighbors[target_node_idx]
-	if nbs.is_empty():
 		return
 
-	var p_prev: Array = road_nodes[prev_node_idx] if prev_node_idx >= 0 else road_nodes[target_node_idx]
-	var p_curr: Array = road_nodes[target_node_idx]
-	var in_dir := Vector2(p_curr[0] - p_prev[0], p_curr[1] - p_prev[1])
+	if speed_kmh < target_speed - 1.0:
+		var accel_frac := clampf((target_speed - speed_kmh) / 14.0, 0.20, 0.55 if not is_bus else 0.65)
+		engine_force = max_engine_force * accel_frac
+		brake = 0.0
+	elif speed_kmh > target_speed + 2.2:
+		engine_force = 0.0
+		brake = service_brake * clampf((speed_kmh - target_speed) / 10.0, 0.35, 1.6)
+	else:
+		engine_force = max_engine_force * 0.12
+		brake = 0.0
+
+	# Solo cuenta como atascado si tiene via libre (target_speed > 8 km/h) pero esta fisicamente trabado contra un obstaculo estatico.
+	if target_speed > 8.0 and speed_kmh < 1.2:
+		ai_stuck_timer += delta
+		ai_wedged_total += delta
+		if ai_stuck_timer > 3.2:
+			ai_stuck_timer = 0.0
+			if _is_rear_clear(my_front_z, my_half_w):
+				ai_reverse_steer = -signf(desired_steer) * 0.38 if absf(desired_steer) > 0.05 else -0.32
+				ai_reverse_timer = 0.95
+		if ai_wedged_total > 9.0:
+			var cam_now := get_viewport().get_camera_3d()
+			if cam_now == null or cam_now.global_position.distance_to(global_position) > 48.0:
+				queue_free()
+				return
+	else:
+		ai_stuck_timer = 0.0
+		if speed_kmh > 4.0:
+			ai_wedged_total = 0.0
+
+
+func _advance_to_planned_node() -> void:
+	var next_idx := planned_next_idx
+	if next_idx < 0 or next_idx >= road_nodes.size():
+		next_idx = _choose_outgoing_node(target_node_idx, prev_node_idx)
+	if next_idx < 0:
+		return
+	prev_node_idx = target_node_idx
+	target_node_idx = next_idx
+	planned_next_idx = _choose_outgoing_node(target_node_idx, prev_node_idx)
+
+
+func _choose_outgoing_node(curr_idx: int, from_idx: int) -> int:
+	if curr_idx < 0 or curr_idx >= road_neighbors.size():
+		return -1
+	var nbs: Array = road_neighbors[curr_idx]
+	if nbs.is_empty():
+		return -1
+
+	var is_bus := mass > 3000.0
+	var p_prev: Array = road_nodes[from_idx] if (from_idx >= 0 and from_idx < road_nodes.size()) else road_nodes[curr_idx]
+	var p_curr: Array = road_nodes[curr_idx]
+	var in_dir := Vector2(float(p_curr[0]) - float(p_prev[0]), float(p_curr[1]) - float(p_prev[1]))
 	if in_dir.length_squared() > 0.01:
 		in_dir = in_dir.normalized()
 
-	var valid: Array = []
-	var straight: Array = []
-	for nb in nbs:
-		if nb == prev_node_idx:
+	var valid: Array[int] = []
+	var straight: Array[int] = []
+	for k in range(nbs.size()):
+		var nb: int = int(nbs[k])
+		if nb == from_idx:
 			continue
+		if is_bus and curr_idx < road_edge_bus_ok.size() and k < road_edge_bus_ok[curr_idx].size():
+			if not bool(road_edge_bus_ok[curr_idx][k]):
+				continue
 		var p_next: Array = road_nodes[nb]
-		var out_dir := Vector2(p_next[0] - p_curr[0], p_next[1] - p_curr[1])
+		var out_dir := Vector2(float(p_next[0]) - float(p_curr[0]), float(p_next[1]) - float(p_curr[1]))
 		if out_dir.length_squared() > 0.01:
 			var d := in_dir.dot(out_dir.normalized())
-			if d > -0.25:
+			var min_turn_dot := 0.20 if is_bus else -0.12
+			if d > min_turn_dot:
 				valid.append(nb)
-			if d > 0.55:
+			if d > 0.65:
 				straight.append(nb)
 
-	if mass > 3000.0 and not straight.is_empty():
-		valid = straight
+	if is_bus and not straight.is_empty() and randf() < 0.92:
+		return straight[randi() % straight.size()]
+	if not valid.is_empty():
+		return valid[randi() % valid.size()]
 
-	if valid.is_empty():
-		for nb in nbs:
-			if nb != prev_node_idx:
-				valid.append(nb)
-	if valid.is_empty():
-		valid = nbs
+	# Fallback sin devolverse 180° salvo que sea la unica arista existente.
+	for k in range(nbs.size()):
+		var nb2: int = int(nbs[k])
+		if nb2 != from_idx:
+			if not is_bus or (curr_idx < road_edge_bus_ok.size() and k < road_edge_bus_ok[curr_idx].size() and bool(road_edge_bus_ok[curr_idx][k])):
+				valid.append(nb2)
+	if not valid.is_empty():
+		return valid[randi() % valid.size()]
+	for nb3 in nbs:
+		if int(nb3) != from_idx:
+			return int(nb3)
+	return int(nbs[0])
 
-	var chosen: int = valid[randi() % valid.size()]
-	prev_node_idx = target_node_idx
-	target_node_idx = chosen
 
-func _check_obstacle_ahead() -> bool:
+func _evaluate_intersection_rules(inter_center: Vector3, seg_fwd: Vector3, turn_cross: float, bumper_to_center: float, is_bus: bool) -> float:
+	var is_panicking := ai_cruise_kmh > 60.0
+	if is_panicking:
+		return ai_cruise_kmh
+
+	var is_inter := false
+	if target_node_idx >= 0 and target_node_idx < road_is_intersection.size():
+		is_inter = bool(road_is_intersection[target_node_idx])
+	elif target_node_idx >= 0 and target_node_idx < road_neighbors.size():
+		is_inter = (road_neighbors[target_node_idx] as Array).size() >= 3
+	if not is_inter:
+		return ai_cruise_kmh
+
+	# Si la defensa delantera ya entro a la caja del cruce (< 3.6m del centro), termina de despejar sin clavarse en mitad de la via.
+	if bumper_to_center < 3.6 or bumper_to_center > 17.5:
+		return ai_cruise_kmh
+
+	var stop_line_dist := 5.6 if is_bus else 4.9
+	var dist_to_stop := bumper_to_center - stop_line_dist
+
+	# 1) Semaforo inteligente con 1.8s de rojo total de despeje entre fases (ciclo 22.4s).
+	var t_cycle := fmod(float(Time.get_ticks_msec()) * 0.001, 22.4)
+	var going_ns := absf(seg_fwd.z) >= absf(seg_fwd.x)
+	var has_green := (t_cycle < 9.4) if going_ns else (t_cycle >= 11.2 and t_cycle < 20.6)
+
+	var must_stop := not has_green
+
+	# 2) Regla de "no bloquear el cruce" y prioridad a quien ya ocupa la interseccion o viene de frente al girar a la izquierda.
+	if not must_stop and bumper_to_center < 12.5:
+		for v in get_tree().get_nodes_in_group("vehicles"):
+			if v == self or not (v is Node3D):
+				continue
+			var v_node: Node3D = v as Node3D
+			var v_pos: Vector3 = v_node.global_position
+			var d_inter := Vector2(v_pos.x - inter_center.x, v_pos.z - inter_center.z).length()
+			if d_inter > 22.0:
+				continue
+			var other_rb := v as RigidBody3D
+			var other_bus: bool = other_rb != null and other_rb.mass > 3000.0
+			var other_front := 5.80 if other_bus else 2.42
+			var other_fwd := Vector3(v_node.global_basis.z.x, 0.0, v_node.global_basis.z.z).normalized()
+			var other_spd := (other_rb.linear_velocity.length() * 3.6) if other_rb != null else 0.0
+			var align := seg_fwd.dot(other_fwd)
+
+			# Mismo sentido delante de nosotros lo maneja el ACC (_evaluate_traffic_ahead).
+			if align > 0.72:
+				continue
+
+			# Trafico transversal que YA esta cruzando dentro de la caja (ignora los que estan detenidos detras de su semaforo en rojo).
+			var other_to_center := (inter_center - v_pos).dot(other_fwd) - other_front
+			var box_radius := 9.8 if (is_bus or other_bus) else 7.2
+			var inside_box := (other_to_center < 4.0 and other_to_center > -9.0 and d_inter < box_radius) or (other_spd > 4.5 and d_inter < box_radius)
+			if absf(align) <= 0.72 and inside_box:
+				if other_to_center < bumper_to_center - 0.3 or other_spd > 3.5:
+					must_stop = true
+					break
+
+			# Giro a la izquierda: ceder el paso a vehiculos que vienen de frente con luz verde.
+			if turn_cross > 0.30 and align < -0.60:
+				if other_to_center > -4.0 and other_to_center < 19.0 and (other_spd > 3.5 or other_to_center < 4.0):
+					must_stop = true
+					break
+
+	if not must_stop:
+		return ai_cruise_kmh
+
+	if dist_to_stop <= 0.85:
+		return -1.0
+	return clampf(dist_to_stop * 2.35, 3.2, ai_cruise_kmh)
+
+
+func _evaluate_traffic_ahead(my_front_z: float, my_half_w: float, my_wheelbase: float, is_bus: bool) -> float:
+	ai_blocked_by_conflict = false
+	ai_conflict_other_id = 0
+	var allowed_kmh := ai_cruise_kmh
 	var fwd := Vector3(global_basis.z.x, 0.0, global_basis.z.z).normalized()
+	var min_gap := 3.2 if is_bus else 2.2
+	var max_look_z := my_front_z + (22.0 if is_bus else 17.5)
+
+	# 1) Deteccion OBB multi-esfera de todos los vehiculos cercanos (cubre los 11.4m completos de los buses SITP).
+	for v in get_tree().get_nodes_in_group("vehicles"):
+		if v == self or not (v is Node3D):
+			continue
+		var v_node2: Node3D = v as Node3D
+		if v_node2.global_position.distance_squared_to(global_position) > 1089.0:
+			continue
+
+		var other_rb2 := v as RigidBody3D
+		var other_bus: bool = other_rb2 != null and other_rb2.mass > 3000.0
+		var other_moto: bool = other_rb2 != null and other_rb2.mass <= 500.0
+		var other_fwd := Vector3(v_node2.global_basis.z.x, 0.0, v_node2.global_basis.z.z).normalized()
+		var align := fwd.dot(other_fwd)
+		var other_abs_spd := (other_rb2.linear_velocity.length() * 3.6) if other_rb2 != null else 0.0
+
+		var offsets: Array[float] = [-1.15, 1.15]
+		if other_bus:
+			offsets = [-4.0, 0.0, 4.0]
+		elif other_moto:
+			offsets = [0.0]
+		var sample_r := 1.32 if other_bus else (0.72 if other_moto else 0.86)
+
+		for off in offsets:
+			var sp: Vector3 = v_node2.global_position + other_fwd * off
+			var lp := to_local(sp)
+			if lp.z < 0.4 or lp.z > max_look_z:
+				continue
+
+			# Ignora trafico que viene por su carril izquierdo contrario en calles residenciales y avenidas.
+			if align < -0.22 and lp.x > (my_half_w + sample_r * 0.62) and steering < 0.14:
+				continue
+
+			var curve_x := clampf(tan(steering) * (lp.z * lp.z) / maxf(2.0 * my_wheelbase, 1.0), -2.6, 2.6)
+			if absf(lp.x - curve_x) < (my_half_w + sample_r):
+				var gap := lp.z - my_front_z - sample_r
+				# Durante avance prioritario de desbloqueo, permite pasar rozando suavemente a otro carro detenido en angulo.
+				if ai_creep_timer > 0.0 and align < 0.55 and other_abs_spd < 2.0 and gap > 0.85:
+					allowed_kmh = minf(allowed_kmh, 9.5)
+					continue
+				if gap <= min_gap:
+					if align < 0.55 and other_abs_spd < 2.0:
+						ai_blocked_by_conflict = true
+						ai_conflict_other_id = v.get_instance_id()
+					return -1.0
+				var other_spd_kmh := 0.0
+				if other_rb2 != null:
+					other_spd_kmh = maxf(0.0, other_rb2.linear_velocity.dot(fwd) * 3.6)
+				var follow_spd := other_spd_kmh * clampf((gap - min_gap) / 8.5, 0.0, 1.0) + maxf(0.0, (gap - min_gap) * 2.25)
+				allowed_kmh = minf(allowed_kmh, follow_spd)
+
+	# 2) Peatones, policias, pandilleros y Stiven a pie cruzando la calle.
+	var char_groups: Array[String] = ["pedestrians", "police", "gang_urbanos"]
+	for grp in char_groups:
+		for ch in get_tree().get_nodes_in_group(grp):
+			var ch_node: Node3D = ch as Node3D
+			if ch_node == null or ch_node.global_position.distance_squared_to(global_position) > 324.0:
+				continue
+			var lp_c: Vector3 = to_local(ch_node.global_position)
+			if lp_c.z < 0.3 or lp_c.z > my_front_z + 13.0:
+				continue
+			var curve_xc := clampf(tan(steering) * (lp_c.z * lp_c.z) / maxf(2.0 * my_wheelbase, 1.0), -3.2, 3.2)
+			if absf(lp_c.x - curve_xc) < (my_half_w + 0.85):
+				var gap_c := lp_c.z - my_front_z - 0.55
+				if gap_c <= 3.0:
+					return -1.0
+				allowed_kmh = minf(allowed_kmh, maxf(0.0, (gap_c - 3.0) * 2.5))
+
+	var root := get_tree().current_scene
+	var pl_node: Node3D = (root.find_child("Player", true, false) as Node3D) if root != null else null
+	if pl_node != null and not bool(pl_node.get("in_vehicle")):
+		if pl_node.global_position.distance_squared_to(global_position) < 324.0:
+			var lp_p: Vector3 = to_local(pl_node.global_position)
+			if lp_p.z > 0.3 and lp_p.z < my_front_z + 14.0:
+				var curve_xp := clampf(tan(steering) * (lp_p.z * lp_p.z) / maxf(2.0 * my_wheelbase, 1.0), -3.2, 3.2)
+				if absf(lp_p.x - curve_xp) < (my_half_w + 0.90):
+					var gap_p := lp_p.z - my_front_z - 0.65
+					if gap_p <= 3.2:
+						return -1.0
+					allowed_kmh = minf(allowed_kmh, maxf(0.0, (gap_p - 3.2) * 2.5))
+
+	return allowed_kmh
+
+
+func _check_wall_ahead(my_front_z: float, my_half_w: float) -> float:
 	var space := get_world_3d().direct_space_state
-	var bumper_z := 4.0 if mass > 3000.0 else 2.3
-	var sensor_dist := 12.0 if mass > 3000.0 else 10.0
-	for angle_deg in [-8.0, 0.0, 8.0]:
-		var ray_dir := fwd.rotated(Vector3.UP, deg_to_rad(angle_deg))
-		var origin := to_global(Vector3(0.0, 0.9, bumper_z))
-		var query := PhysicsRayQueryParameters3D.create(origin, origin + ray_dir * sensor_dist)
+	var fwd := Vector3(global_basis.z.x, 0.0, global_basis.z.z).normalized()
+	var hit_left := false
+	var hit_right := false
+	var hit_center := false
+
+	for idx in range(3):
+		var lat := (-my_half_w * 0.82) if idx == 0 else ((my_half_w * 0.82) if idx == 2 else 0.0)
+		var ang := deg_to_rad(-16.0 if idx == 0 else (16.0 if idx == 2 else 0.0))
+		var ray_dir := fwd.rotated(Vector3.UP, ang)
+		var origin := to_global(Vector3(lat, 1.25, my_front_z - 0.35))
+		var dist := 3.0 if idx == 1 else 3.8
+		var query := PhysicsRayQueryParameters3D.create(origin, origin + ray_dir * dist)
+		query.hit_from_inside = true
 		query.exclude = [get_rid()]
 		var hit := space.intersect_ray(query)
-		if hit.is_empty():
-			continue
-		var col = hit["collider"]
-		# Solo frena por vehiculos, peatones o el jugador; ignora trafico en el carril contrario.
-		if col is VehicleBody3D:
-			var other_fwd := Vector3(col.global_basis.z.x, 0.0, col.global_basis.z.z).normalized()
-			var local_other := to_local(col.global_position)
-			if fwd.dot(other_fwd) < -0.5 and local_other.x > 1.2:
-				continue
-			return true
-		if col is CharacterBody3D:
-			if col.is_in_group("pedestrians") and col.has_method("alert_danger"):
-				col.alert_danger(global_position)
-			return true
-	return false
+		if not hit.is_empty() and hit["collider"] is StaticBody3D:
+			if idx == 0:
+				hit_right = true
+			elif idx == 2:
+				hit_left = true
+			else:
+				hit_center = true
+
+	if hit_center or (hit_left and hit_right):
+		return 99.0
+	if hit_left:
+		return -0.38
+	if hit_right:
+		return 0.38
+	return 0.0
+
+
+func _is_rear_clear(my_front_z: float, my_half_w: float) -> bool:
+	var space := get_world_3d().direct_space_state
+	var back_dir := -Vector3(global_basis.z.x, 0.0, global_basis.z.z).normalized()
+	for lat in [-my_half_w * 0.75, 0.0, my_half_w * 0.75]:
+		var origin := to_global(Vector3(lat, 0.85, -my_front_z + 0.25))
+		var query := PhysicsRayQueryParameters3D.create(origin, origin + back_dir * 3.6)
+		query.hit_from_inside = true
+		query.exclude = [get_rid()]
+		if not space.intersect_ray(query).is_empty():
+			return false
+	return true
 
 func enter_vehicle(new_driver: Node3D) -> void:
 	var ws = get_tree().get_first_node_in_group("wanted_system")

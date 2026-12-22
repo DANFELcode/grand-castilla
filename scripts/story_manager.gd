@@ -123,9 +123,10 @@ func _start_game_intro() -> void:
 			"duration": 7.5,
 		},
 		{
-			# Toma 4: Travelling vivo junto a Stiven llegando frente a su casa (79C-04) y empalme continuo a camara de gameplay.
+			# Toma 4: Travelling vivo junto a Stiven llegando y frenando frente a su casa (79C-04) antes de su escena.
 			"follow_vehicle": moto_node,
-			"blend_to_gameplay": true,
+			"blend_to_gameplay": false,
+			"fade_out_music": true,
 			"speaker": "",
 			"text": "",
 			"duration": 8.4,
@@ -138,20 +139,105 @@ func _on_intro_finished() -> void:
 	intro_moto_active = false
 	if moto_node == null:
 		return
-	moto_node.cutscene_autopilot = false
-	moto_node.cutscene_locked = false
-	moto_node.cutscene_steer_input = 0.0
-	moto_node.cutscene_throttle = 0.0
-	moto_node.cutscene_brake = 0.0
 
-	# Si el jugador salto la intro con [Espacio] antes de que Stiven llegara a su casa, lo deja ubicado frente al garaje.
-	if moto_node.global_position.distance_to(INTRO_MOTO_ARRIVE) > 14.0:
+	# Si el jugador salto la intro con [Espacio] antes de que Stiven llegara a su casa, lo deja estacionado frente al garaje.
+	if moto_node.global_position.distance_to(INTRO_MOTO_ARRIVE) > 10.0:
 		var ride_dir := (INTRO_MOTO_ARRIVE - INTRO_MOTO_START).normalized()
 		moto_node.global_position = INTRO_MOTO_ARRIVE
 		moto_node.rotation = Vector3(0.0, atan2(ride_dir.x, ride_dir.z), 0.0)
 		if moto_node is RigidBody3D:
 			moto_node.linear_velocity = Vector3.ZERO
 			moto_node.angular_velocity = Vector3.ZERO
+
+	# Mantiene la moto frenada e inmovil mientras ocurre la cinematica hablada de Stiven.
+	moto_node.cutscene_locked = true
+	moto_node.cutscene_autopilot = true
+	moto_node.cutscene_steer_input = 0.0
+	moto_node.cutscene_throttle = 0.0
+	moto_node.cutscene_brake = moto_node.parking_brake * 2.0
+	_start_stiven_chapter1_cutscene()
+
+
+func _start_stiven_chapter1_cutscene() -> void:
+	if moto_node == null or cutscene_player == null:
+		_on_stiven_cutscene_finished()
+		return
+
+	var mp: Vector3 = moto_node.global_position
+	var fwd := Vector3(moto_node.global_basis.z.x, 0.0, moto_node.global_basis.z.z).normalized()
+	if fwd.length_squared() < 0.001:
+		fwd = (INTRO_MOTO_ARRIVE - INTRO_MOTO_START).normalized()
+	# En Calle 8F: -right apunta hacia la casa blanca de doble garaje de Stiven (79C-04) y +right hacia el centro de la via.
+	var right := fwd.cross(Vector3.UP).normalized()
+
+	var c1_shots: Array[Dictionary] = [
+		{
+			# Toma 1 (9.29s de voz): Plano medio 3/4 desde la via encuadrando a Stiven en su moto con su casa de arriendo al fondo.
+			"fade_in": true,
+			"hard_cut_out": true,
+			"from_pos": mp + fwd * 2.55 + right * 1.65 + Vector3(0.0, 1.34, 0.0),
+			"to_pos": mp + fwd * 2.10 + right * 1.35 + Vector3(0.0, 1.28, 0.0),
+			"look_from": mp + Vector3(0.0, 1.18, 0.0) - right * 0.30,
+			"look_to": mp + Vector3(0.0, 1.20, 0.0) - right * 0.18,
+			"speaker": "Stiven",
+			"text": "Otro mes más y la plata apenas alcanza... Entre el arriendo, la gasolina y los gastos de la moto, va a tocar trabajar bastante este mes.",
+			"voice": "res://assets/audio/voices/stiven_c1_01.mp3",
+			"voice_delay": 0.32,
+			"duration": 10.1,
+		},
+		{
+			# Toma 2 (4.22s de voz): Contraplano cercano desde la rampa del garaje hacia el perfil de Stiven y la Calle 8F al atardecer.
+			"hard_cut_in": true,
+			"hard_cut_out": true,
+			"from_pos": mp + fwd * 1.55 - right * 1.80 + Vector3(0.0, 1.30, 0.0),
+			"to_pos": mp + fwd * 1.30 - right * 1.60 + Vector3(0.0, 1.26, 0.0),
+			"look_from": mp + Vector3(0.0, 1.20, 0.0) + fwd * 0.08,
+			"look_to": mp + Vector3(0.0, 1.20, 0.0),
+			"speaker": "Stiven",
+			"text": "Si me atraso con el pago, ahí sí me meto en un problema serio.",
+			"voice": "res://assets/audio/voices/stiven_c1_02.mp3",
+			"voice_delay": 0.16,
+			"duration": 4.85,
+		},
+		{
+			# Toma 3: Plano detalle por encima del hombro mientras suena el celular y entra la notificacion del nuevo pedido.
+			"hard_cut_in": true,
+			"hard_cut_out": true,
+			"from_pos": mp - fwd * 0.96 + right * 0.82 + Vector3(0.0, 1.44, 0.0),
+			"to_pos": mp - fwd * 0.82 + right * 0.72 + Vector3(0.0, 1.40, 0.0),
+			"look_from": mp + fwd * 0.45 + Vector3(0.0, 1.14, 0.0),
+			"look_to": mp + fwd * 0.50 + Vector3(0.0, 1.14, 0.0),
+			"speaker": "",
+			"text": "",
+			"app_ping": true,
+			"app_ping_delay": 0.28,
+			"app_title": "DomiRápido  ·  ¡Nuevo pedido disponible!",
+			"app_body": "Barrio Castilla · Ruta cercana (2 entregas)\nPago estimado: $30.000",
+			"duration": 2.35,
+		},
+		{
+			# Toma 4 (6.41s de voz): Stiven reacciona al pedido y la camara gira suavemente hasta acoplarse detras de la moto.
+			"hard_cut_in": true,
+			"follow_vehicle": moto_node,
+			"blend_to_gameplay": true,
+			"speaker": "Stiven",
+			"text": "Mira, justo salió un nuevo pedido en la aplicación. Bueno... vamos a hacerlo de una vez.",
+			"voice": "res://assets/audio/voices/stiven_c1_03.mp3",
+			"voice_delay": 0.14,
+			"duration": 7.45,
+		},
+	]
+	cutscene_player.start_cutscene(c1_shots, _on_stiven_cutscene_finished, false)
+
+
+func _on_stiven_cutscene_finished() -> void:
+	if moto_node == null:
+		return
+	moto_node.cutscene_autopilot = false
+	moto_node.cutscene_locked = false
+	moto_node.cutscene_steer_input = 0.0
+	moto_node.cutscene_throttle = 0.0
+	moto_node.cutscene_brake = 0.0
 	if moto_node.has_method("_sync_camera_behind_car"):
 		moto_node._sync_camera_behind_car()
 	var vcam: Camera3D = moto_node.get("camera") as Camera3D

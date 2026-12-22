@@ -30,6 +30,7 @@ var wander_timer := 0.0
 var flee_timer := 0.0
 var flash_timer := 0.0
 var vehicle_hit_cooldown := 0.0
+var road_check_timer := 0.0
 var base_color := Color.WHITE
 var mat: StandardMaterial3D
 var npc_anim: AnimationPlayer = null
@@ -119,7 +120,9 @@ func _physics_process(delta: float) -> void:
 		if wander_timer <= 0.0:
 			_pick_random_direction()
 	
-	if state == State.WALKING:
+	road_check_timer -= delta
+	if road_check_timer <= 0.0:
+		road_check_timer = 0.22
 		_avoid_roads()
 		
 	velocity.x = move_toward(velocity.x, move_dir.x * speed, 10.0 * delta)
@@ -209,25 +212,46 @@ func _check_vehicle_impact(delta: float) -> void:
 			return
 			
 			
-func _avoid_roads() -> void:
-	var ahead := global_position + move_dir * 1.4
+func _is_point_on_asphalt(space: PhysicsDirectSpaceState3D, pt: Vector3) -> bool:
 	var query := PhysicsRayQueryParameters3D.create(
-		Vector3(ahead.x, global_position.y + 1.2, ahead.z),
-		Vector3(ahead.x, global_position.y - 1.5, ahead.z)
+		Vector3(pt.x, global_position.y + 1.4, pt.z),
+		Vector3(pt.x, global_position.y - 1.6, pt.z)
 	)
 	query.exclude = [get_rid()]
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	var hit := space.intersect_ray(query)
 	if hit.is_empty():
-		return
+		return false
 	var col = hit["collider"]
 	var surf_name := ""
 	if col is Node:
 		surf_name = col.name + (col.get_parent().name if col.get_parent() != null else "")
-	if "Asfalto_Vias" in surf_name:
-		# Si viene un carro cerca o al azar la mayoria de veces, gira para seguir por el anden.
-		if _is_vehicle_approaching() or randf() < 0.85:
-			move_dir = move_dir.rotated(Vector3.UP, PI * 0.5 * (1.0 if randf() < 0.5 else -1.0)).normalized()
-			wander_timer = randf_range(2.5, 5.0)
+	return "Asfalto_Vias" in surf_name
+
+
+func _avoid_roads() -> void:
+	var space := get_world_3d().direct_space_state
+	# 1) Si el peaton termino pisando el asfalto (por ejemplo tras huir de un disparo), busca el anden mas cercano y vuelve a el.
+	if _is_point_on_asphalt(space, global_position):
+		for dist in [2.6, 5.2, 8.0]:
+			for step_i in range(8):
+				var test_dir := Vector3.FORWARD.rotated(Vector3.UP, float(step_i) * (TAU / 8.0))
+				if not _is_point_on_asphalt(space, global_position + test_dir * dist):
+					move_dir = test_dir
+					wander_timer = randf_range(2.0, 4.0)
+					return
+		return
+
+	# 2) Si el paso siguiente cae sobre asfalto vehicular, gira 100% hacia una direccion que siga por el anden.
+	if _is_point_on_asphalt(space, global_position + move_dir * 1.6):
+		var side_sign := 1.0 if randf() < 0.5 else -1.0
+		for deg in [90.0 * side_sign, -90.0 * side_sign, 135.0 * side_sign, -135.0 * side_sign, 180.0]:
+			var cand := move_dir.rotated(Vector3.UP, deg_to_rad(deg)).normalized()
+			if not _is_point_on_asphalt(space, global_position + cand * 1.9):
+				move_dir = cand
+				wander_timer = randf_range(3.0, 6.5)
+				return
+		move_dir = -move_dir
+		wander_timer = randf_range(2.5, 4.5)
 
 
 func _is_vehicle_approaching() -> bool:

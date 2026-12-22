@@ -8,18 +8,26 @@ func _ready() -> void:
 	service_brake = 220.0
 	handbrake_force = 480.0
 	parking_brake = 140.0
-	low_speed_steer = 0.62
+	low_speed_steer = 0.56
 	high_speed_steer = 0.28
 	max_vehicle_health = 750.0
 	camera_height = 2.95
-	ai_lane_offset = 0.55
 	super._ready()
 	add_to_group("sitp_buses")
 	_attach_vehicle_model("res://assets/vehicles/sitp_bus.glb", 0.0)
 
 
-func start_traffic_ai(nodes_data: Array, neighbors_data: Array, start_idx: int, next_idx: int) -> void:
-	super.start_traffic_ai(nodes_data, neighbors_data, start_idx, next_idx)
+func start_traffic_ai(
+	nodes_data: Array,
+	neighbors_data: Array,
+	start_idx: int,
+	next_idx: int,
+	widths_data: Array = [],
+	oneway_data: Array = [],
+	bus_ok_data: Array = [],
+	inter_data: Array = []
+) -> void:
+	super.start_traffic_ai(nodes_data, neighbors_data, start_idx, next_idx, widths_data, oneway_data, bus_ok_data, inter_data)
 	ai_cruise_kmh = 26.0
 
 

@@ -21,8 +21,14 @@ var music_started := false
 var music_fading_out := false
 var on_done_cb: Callable = Callable()
 var play_music := false
+var skip_cooldown := 0.0
+var triggered_shot_idx := -1
+var pending_voice_delay := -1.0
+var pending_voice_stream: AudioStream = null
+var pending_app_ping_delay := -1.0
 
 var cam: Camera3D = null
+var voice_player: AudioStreamPlayer = null
 var ui_layer: CanvasLayer = null
 var black_bg: ColorRect = null
 var top_bar: ColorRect = null
@@ -33,6 +39,9 @@ var castilla_label: Label = null
 var loc_label: Label = null
 var sub_label: Label = null
 var skip_label: Label = null
+var app_card: PanelContainer = null
+var app_title_label: Label = null
+var app_body_label: Label = null
 var player: Node = null
 
 
@@ -41,6 +50,10 @@ func _ready() -> void:
 	cam.fov = 58.0
 	cam.far = 950.0
 	add_child(cam)
+
+	voice_player = AudioStreamPlayer.new()
+	voice_player.volume_db = 3.5
+	add_child(voice_player)
 
 	ui_layer = CanvasLayer.new()
 	ui_layer.layer = 20
@@ -171,6 +184,57 @@ func _ready() -> void:
 	skip_label.add_theme_font_size_override("font_size", 15)
 	ui_layer.add_child(skip_label)
 
+	# Notificacion flotante de aplicacion de domicilios en el celular de Stiven.
+	app_card = PanelContainer.new()
+	app_card.anchor_left = 1.0
+	app_card.anchor_right = 1.0
+	app_card.anchor_top = 0.0
+	app_card.anchor_bottom = 0.0
+	app_card.offset_left = -356.0
+	app_card.offset_right = -24.0
+	app_card.offset_top = 84.0
+	app_card.offset_bottom = 170.0
+	app_card.visible = false
+	var card_sb := StyleBoxFlat.new()
+	card_sb.bg_color = Color(0.07, 0.09, 0.12, 0.94)
+	card_sb.border_width_left = 5
+	card_sb.border_width_top = 1
+	card_sb.border_width_right = 1
+	card_sb.border_width_bottom = 1
+	card_sb.border_color = Color(0.18, 0.86, 0.46, 0.95)
+	card_sb.corner_radius_top_left = 10
+	card_sb.corner_radius_top_right = 10
+	card_sb.corner_radius_bottom_left = 10
+	card_sb.corner_radius_bottom_right = 10
+	card_sb.content_margin_left = 16.0
+	card_sb.content_margin_right = 14.0
+	card_sb.content_margin_top = 11.0
+	card_sb.content_margin_bottom = 11.0
+	card_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	card_sb.shadow_size = 8
+	app_card.add_theme_stylebox_override("panel", card_sb)
+
+	var card_vb := VBoxContainer.new()
+	card_vb.add_theme_constant_override("separation", 4)
+	app_card.add_child(card_vb)
+
+	app_title_label = Label.new()
+	app_title_label.text = "DomiRápido  ·  ¡Nuevo pedido disponible!"
+	if f_clean != null:
+		app_title_label.add_theme_font_override("font", f_clean)
+	app_title_label.add_theme_font_size_override("font_size", 16)
+	app_title_label.add_theme_color_override("font_color", Color(0.24, 0.94, 0.54))
+	card_vb.add_child(app_title_label)
+
+	app_body_label = Label.new()
+	app_body_label.text = "Barrio Castilla · Ruta doble (2 entregas)\nPago garantizado: $30.000"
+	if f_clean != null:
+		app_body_label.add_theme_font_override("font", f_clean)
+	app_body_label.add_theme_font_size_override("font_size", 14)
+	app_body_label.add_theme_color_override("font_color", Color(0.90, 0.92, 0.95))
+	card_vb.add_child(app_body_label)
+	ui_layer.add_child(app_card)
+
 
 func start_logo_with_spline(pos_pts: Array[Vector3], look_pts: Array[Vector3], duration: float, done_cb: Callable = Callable()) -> void:
 	spline_positions = pos_pts
@@ -201,7 +265,17 @@ func start_logo_opening(followup_shots: Array[Dictionary] = [], done_cb: Callabl
 	music_started = false
 	music_fading_out = false
 	play_music = true
+	skip_cooldown = 0.35
+	triggered_shot_idx = -1
+	pending_voice_delay = -1.0
+	pending_voice_stream = null
+	pending_app_ping_delay = -1.0
 	on_done_cb = done_cb
+
+	if voice_player != null and voice_player.playing:
+		voice_player.stop()
+	if app_card != null:
+		app_card.visible = false
 
 	cam.fov = 58.0
 	top_bar.offset_bottom = 68.0
@@ -244,11 +318,23 @@ func start_cutscene(shot_list: Array[Dictionary], done_cb: Callable = Callable()
 	music_fading_out = false
 	is_logo_intro = false
 	is_playing = true
+	skip_cooldown = 0.35
+	triggered_shot_idx = -1
+	pending_voice_delay = -1.0
+	pending_voice_stream = null
+	pending_app_ping_delay = -1.0
+
+	if voice_player != null and voice_player.playing:
+		voice_player.stop()
+	if app_card != null:
+		app_card.visible = false
 
 	cam.fov = 58.0
 	top_bar.offset_bottom = 68.0
 	bot_bar.offset_top = -84.0
-	black_bg.visible = false
+	var first_fade_in := bool(shots[0].get("fade_in", false))
+	black_bg.visible = first_fade_in
+	black_bg.modulate.a = 1.0 if first_fade_in else 0.0
 	logo_box.visible = false
 	top_bar.visible = true
 	bot_bar.visible = true
@@ -257,6 +343,8 @@ func start_cutscene(shot_list: Array[Dictionary], done_cb: Callable = Callable()
 	cam.make_current()
 	if play_music:
 		SoundFX.play_intro_music()
+	triggered_shot_idx = 0
+	_on_enter_shot(shots[0])
 	_apply_shot(0.0)
 
 
@@ -265,13 +353,20 @@ func stop_cutscene() -> void:
 		return
 	is_playing = false
 	is_logo_intro = false
+	pending_voice_delay = -1.0
+	pending_voice_stream = null
+	pending_app_ping_delay = -1.0
+	if voice_player != null and voice_player.playing:
+		voice_player.stop()
+	if app_card != null:
+		app_card.visible = false
 	ui_layer.visible = false
 	cam.fov = 58.0
 	top_bar.offset_bottom = 68.0
 	bot_bar.offset_top = -84.0
 	SoundFX.set_ambient_muted(false)
 	if play_music and not music_fading_out:
-		SoundFX.stop_intro_music()
+		SoundFX.stop_intro_music(0.45)
 	if player != null:
 		player.set_physics_process(true)
 		player.set_process_unhandled_input(true)
@@ -291,7 +386,7 @@ func stop_cutscene() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_playing:
+	if not is_playing or skip_cooldown > 0.0:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_SPACE or event.physical_keycode == KEY_ENTER:
@@ -302,7 +397,24 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if not is_playing:
 		return
+	if skip_cooldown > 0.0:
+		skip_cooldown = maxf(skip_cooldown - delta, 0.0)
 	total_elapsed += delta
+
+	if pending_voice_delay >= 0.0:
+		pending_voice_delay -= delta
+		if pending_voice_delay <= 0.0:
+			pending_voice_delay = -1.0
+			if voice_player != null and pending_voice_stream != null:
+				voice_player.stream = pending_voice_stream
+				voice_player.play()
+			pending_voice_stream = null
+
+	if pending_app_ping_delay >= 0.0:
+		pending_app_ping_delay -= delta
+		if pending_app_ping_delay <= 0.0:
+			pending_app_ping_delay = -1.0
+			_trigger_app_notification()
 
 	if is_logo_intro:
 		# 0.0s - 3.5s: silencio total en pantalla negra.
@@ -349,6 +461,9 @@ func _process(delta: float) -> void:
 				black_bg.visible = true
 				black_bg.modulate.a = 0.0
 				sub_label.visible = not is_spline_mode
+				if not is_spline_mode and not shots.is_empty():
+					triggered_shot_idx = 0
+					_on_enter_shot(shots[0])
 		return
 
 	if is_spline_mode:
@@ -371,19 +486,25 @@ func _process(delta: float) -> void:
 			return
 		s = shots[current_shot]
 		dur = maxf(float(s.get("duration", 4.0)), 0.5)
+		if triggered_shot_idx != current_shot:
+			triggered_shot_idx = current_shot
+			_on_enter_shot(s)
 	_apply_shot(clampf(shot_elapsed / dur, 0.0, 1.0))
 
-	# Fundido suave tipo cine (0.75s) entre tomas; si la toma final empalma directo con gameplay, no oscurece al final.
+	# Fundido suave tipo cine (0.75s) o corte directo de escena ("hard_cut_in" / "hard_cut_out").
 	var is_gameplay_blend := bool(s.get("blend_to_gameplay", false))
-	if is_gameplay_blend and play_music and not music_fading_out and shot_elapsed >= maxf(dur - 2.4, 0.5):
+	var wants_music_fade := is_gameplay_blend or bool(s.get("fade_out_music", false))
+	if wants_music_fade and play_music and not music_fading_out and shot_elapsed >= maxf(dur - 2.6, 0.5):
 		music_fading_out = true
-		SoundFX.stop_intro_music()
+		SoundFX.stop_intro_music(2.4)
 
 	var fade_d := 0.75
 	var alpha := 0.0
-	if current_shot > 0 and shot_elapsed < fade_d:
+	var do_fade_in := (current_shot > 0 and not bool(s.get("hard_cut_in", false))) or (current_shot == 0 and bool(s.get("fade_in", false)))
+	var do_fade_out := not is_gameplay_blend and not bool(s.get("hard_cut_out", false))
+	if do_fade_in and shot_elapsed < fade_d:
 		alpha = 1.0 - clampf(shot_elapsed / fade_d, 0.0, 1.0)
-	elif not is_gameplay_blend and shot_elapsed > dur - fade_d:
+	elif do_fade_out and shot_elapsed > dur - fade_d:
 		alpha = clampf((shot_elapsed - (dur - fade_d)) / fade_d, 0.0, 1.0)
 	black_bg.visible = alpha > 0.005
 	black_bg.modulate.a = alpha
@@ -431,6 +552,8 @@ func _apply_shot(t: float) -> void:
 			cam.fov = lerpf(58.0, vcam.fov, b)
 		top_bar.offset_bottom = lerpf(68.0, 0.0, b)
 		bot_bar.offset_top = lerpf(-84.0, 0.0, b)
+		if app_card != null and app_card.visible:
+			app_card.modulate.a = 1.0 - b
 		return
 
 	# Movimiento lineal constante de camara de cine (evita frenones artificiales entre tomas).
@@ -441,6 +564,61 @@ func _apply_shot(t: float) -> void:
 	cam.fov = 58.0
 	cam.global_position = from_p.lerp(to_p, t)
 	cam.look_at(look_f.lerp(look_t, t), Vector3.UP)
+
+
+func _on_enter_shot(s: Dictionary) -> void:
+	pending_voice_delay = -1.0
+	pending_voice_stream = null
+	pending_app_ping_delay = -1.0
+	if voice_player != null and voice_player.playing:
+		voice_player.stop()
+
+	var voice_path: String = String(s.get("voice", ""))
+	if voice_path != "":
+		var stream := _load_voice_stream(voice_path)
+		if stream != null and voice_player != null:
+			voice_player.volume_db = float(s.get("voice_db", 3.5))
+			var v_delay: float = float(s.get("voice_delay", 0.18))
+			if v_delay <= 0.01:
+				voice_player.stream = stream
+				voice_player.play()
+			else:
+				pending_voice_stream = stream
+				pending_voice_delay = v_delay
+
+	if bool(s.get("app_ping", false)):
+		if app_title_label != null and s.has("app_title"):
+			app_title_label.text = String(s["app_title"])
+		if app_body_label != null and s.has("app_body"):
+			app_body_label.text = String(s["app_body"])
+		pending_app_ping_delay = float(s.get("app_ping_delay", 0.25))
+
+
+func _trigger_app_notification() -> void:
+	SoundFX.play_app_notification()
+	if app_card == null:
+		return
+	app_card.visible = true
+	app_card.modulate.a = 0.0
+	app_card.offset_left = -316.0
+	app_card.offset_right = 16.0
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(app_card, "modulate:a", 1.0, 0.24)
+	tw.tween_property(app_card, "offset_left", -356.0, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(app_card, "offset_right", -24.0, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+func _load_voice_stream(path: String) -> AudioStream:
+	if FileAccess.file_exists(path):
+		var raw := FileAccess.get_file_as_bytes(path)
+		if not raw.is_empty():
+			var mp3 := AudioStreamMP3.new()
+			mp3.data = raw
+			return mp3
+	if ResourceLoader.exists(path):
+		return load(path) as AudioStream
+	return null
 
 
 func _apply_spline(u: float) -> void:
