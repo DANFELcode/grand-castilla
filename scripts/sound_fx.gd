@@ -7,6 +7,9 @@ var explosion_stream: AudioStreamWAV
 var reload_stream: AudioStreamWAV
 var punch_stream: AudioStreamWAV
 var app_notif_stream: AudioStreamWAV
+var help_beep_stream: AudioStreamWAV
+var pickup_chime_stream: AudioStreamWAV
+var mission_passed_stream: AudioStreamWAV
 var engine_stream: AudioStreamWAV
 var siren_stream: AudioStreamWAV
 var ambient_stream: AudioStreamWAV
@@ -21,6 +24,9 @@ func _ready() -> void:
 	reload_stream = _build_reload()
 	punch_stream = _build_punch()
 	app_notif_stream = _build_app_notification()
+	help_beep_stream = _build_help_beep()
+	pickup_chime_stream = _build_pickup_chime()
+	mission_passed_stream = _build_mission_passed()
 	engine_stream = _build_engine_loop()
 	siren_stream = _build_siren_loop()
 	ambient_stream = _build_city_ambient()
@@ -71,6 +77,33 @@ func stop_intro_music(fade_time: float = 2.2) -> void:
 func play_app_notification() -> void:
 	var p := AudioStreamPlayer.new()
 	p.stream = app_notif_stream
+	p.volume_db = -1.5
+	add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
+
+
+func play_help_beep() -> void:
+	var p := AudioStreamPlayer.new()
+	p.stream = help_beep_stream
+	p.volume_db = -8.5
+	add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
+
+
+func play_pickup_chime() -> void:
+	var p := AudioStreamPlayer.new()
+	p.stream = pickup_chime_stream
+	p.volume_db = -3.0
+	add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
+
+
+func play_mission_passed() -> void:
+	var p := AudioStreamPlayer.new()
+	p.stream = mission_passed_stream
 	p.volume_db = -1.5
 	add_child(p)
 	p.finished.connect(p.queue_free)
@@ -231,6 +264,58 @@ func _build_app_notification() -> AudioStreamWAV:
 			var env2 := atk2 * exp(-t2 * 9.5)
 			val += (sin(TAU * 1318.51 * t2) * 0.76 + sin(TAU * 2637.02 * t2) * 0.18) * env2
 		samples[i] = clampf(val * 0.72, -1.0, 1.0)
+	return _make_wav(samples, false)
+
+
+func _build_help_beep() -> AudioStreamWAV:
+	# Clic seco y sobrio estilo cuadro de ayuda de GTA San Andreas / GTA V.
+	var dur := 0.075
+	var n := int(MIX_RATE * dur)
+	var samples := PackedFloat32Array()
+	samples.resize(n)
+	for i in range(n):
+		var t := float(i) / float(MIX_RATE)
+		var atk := minf(t / 0.004, 1.0)
+		var f := 460.0 if t < 0.032 else 580.0
+		samples[i] = clampf(sin(TAU * f * t) * atk * exp(-t * 36.0) * 0.55, -1.0, 1.0)
+	return _make_wav(samples, false)
+
+
+func _build_pickup_chime() -> AudioStreamWAV:
+	# Confirmacion limpia al completar una entrega.
+	var dur := 0.30
+	var n := int(MIX_RATE * dur)
+	var samples := PackedFloat32Array()
+	samples.resize(n)
+	for i in range(n):
+		var t := float(i) / float(MIX_RATE)
+		var v := 0.0
+		if t < 0.14:
+			v += sin(TAU * 587.33 * t) * minf(t / 0.006, 1.0) * exp(-t * 16.0) * 0.65
+		if t >= 0.08:
+			var t2 := t - 0.08
+			v += (sin(TAU * 880.0 * t2) * 0.70 + sin(TAU * 1760.0 * t2) * 0.18) * minf(t2 / 0.006, 1.0) * exp(-t2 * 11.0) * 0.68
+		samples[i] = clampf(v, -1.0, 1.0)
+	return _make_wav(samples, false)
+
+
+func _build_mission_passed() -> AudioStreamWAV:
+	# Acorde grave-calido de cierre de mision estilo West Coast / GTA (Fa menor 9).
+	var dur := 1.35
+	var n := int(MIX_RATE * dur)
+	var samples := PackedFloat32Array()
+	samples.resize(n)
+	var notes: Array[float] = [174.61, 207.65, 261.63, 311.13, 392.00]
+	for i in range(n):
+		var t := float(i) / float(MIX_RATE)
+		var atk := minf(t / 0.04, 1.0)
+		var env := atk * exp(-t * 2.1)
+		var v := 0.0
+		for k in range(notes.size()):
+			var f: float = notes[k]
+			var entry := clampf((t - float(k) * 0.045) / 0.03, 0.0, 1.0)
+			v += (sin(TAU * f * t) * 0.70 + sin(TAU * f * 2.0 * t) * 0.22) * entry * 0.18
+		samples[i] = clampf(tanh(v * env * 1.4), -1.0, 1.0)
 	return _make_wav(samples, false)
 
 

@@ -70,7 +70,21 @@ var ai_conflict_other_id := 0
 var ai_reverse_timer := 0.0
 var ai_reverse_steer := 0.0
 static var _veh_scene_cache: Dictionary = {}
+static var _driver_scene_cache: Dictionary = {}
+static var _driver_pool_paths: Array[String] = []
+static var _driver_pool_scanned := false
+
+const DRIVER_SEAT_OFFSETS: Dictionary = {
+	"res://assets/vehicles/sedan.glb": Vector3(0.36, -0.43, 0.05),
+	"res://assets/vehicles/sedan_euv.glb": Vector3(0.18, -0.39, 0.10),
+	"res://assets/vehicles/suv.glb": Vector3(-0.38, -0.14, 0.02),
+	"res://assets/vehicles/sitp_bus.glb": Vector3(0.65, -0.08, 4.12),
+}
+
+var current_glb_path := ""
 var custom_model_root: Node3D = null
+var ai_driver_visual: Node3D = null
+var ai_driver_model_path := ""
 var passenger: Node3D = null
 var cutscene_locked := false
 var cutscene_autopilot := false
@@ -125,6 +139,7 @@ func _attach_vehicle_model(glb_path: String, rot_y: float = 0.0, y_offset: float
 		return
 	if custom_model_root != null and is_instance_valid(custom_model_root):
 		custom_model_root.queue_free()
+	current_glb_path = glb_path
 	for child in vroot.get_children():
 		if child is MeshInstance3D:
 			child.visible = false
@@ -187,6 +202,97 @@ func start_traffic_ai(
 	ai_cruise_kmh = randf_range(28.0, 38.0)
 	brake = 0.0
 	add_to_group("traffic_vehicles")
+	_spawn_ai_driver_visual()
+
+
+func has_driver_seat_view() -> bool:
+	return DRIVER_SEAT_OFFSETS.has(current_glb_path)
+
+
+func get_driver_seat_offset() -> Vector3:
+	var off: Vector3 = DRIVER_SEAT_OFFSETS.get(current_glb_path, Vector3(0.34, -0.40, 0.06))
+	return off
+
+
+func apply_car_driver_pose(skel: Skeleton3D, seated: bool) -> void:
+	if skel == null:
+		return
+	skel.reset_bone_poses()
+	if not seated:
+		return
+	var bone_rots := {
+		"Hips": Vector3(-10.0, 0.0, 0.0),
+		"Spine": Vector3(4.0, 0.0, 0.0),
+		"Spine1": Vector3(6.0, 0.0, 0.0),
+		"Head": Vector3(2.0, 0.0, 0.0),
+		"LeftUpLeg": Vector3(84.0, 0.0, 5.0),
+		"RightUpLeg": Vector3(84.0, 0.0, -5.0),
+		"LeftLeg": Vector3(-78.0, 0.0, 0.0),
+		"RightLeg": Vector3(-78.0, 0.0, 0.0),
+		"LeftArm": Vector3(52.0, 0.0, 68.0),
+		"RightArm": Vector3(52.0, 0.0, -68.0),
+		"LeftForeArm": Vector3(22.0, 0.0, 18.0),
+		"RightForeArm": Vector3(22.0, 0.0, -18.0),
+	}
+	for i in range(skel.get_bone_count()):
+		var bname := skel.get_bone_name(i)
+		var clean := bname.get_slice(":", 1) if ":" in bname else bname
+		if "_" in clean:
+			clean = clean.get_slice("_", clean.get_slice_count("_") - 1)
+		if bone_rots.has(clean):
+			var deg: Vector3 = bone_rots[clean]
+			var q := Quaternion.from_euler(Vector3(deg_to_rad(deg.x), deg_to_rad(deg.y), deg_to_rad(deg.z)))
+			skel.set_bone_pose_rotation(i, skel.get_bone_rest(i).basis.get_rotation_quaternion() * q)
+
+
+func _spawn_ai_driver_visual() -> void:
+	_clear_ai_driver_visual()
+	if not has_driver_seat_view():
+		return
+	var vroot := get_node_or_null("visual") as Node3D
+	if vroot == null:
+		vroot = get_node_or_null("Visual") as Node3D
+	if vroot == null:
+		return
+
+	if not _driver_pool_scanned:
+		_driver_pool_scanned = true
+		var dir := DirAccess.open("res://assets/characters")
+		if dir != null:
+			dir.list_dir_begin()
+			var fname := dir.get_next()
+			while fname != "" and _driver_pool_paths.size() < 14:
+				if fname.begins_with("ped_") and fname.ends_with(".glb"):
+					_driver_pool_paths.append("res://assets/characters/" + fname)
+				fname = dir.get_next()
+			dir.list_dir_end()
+	if _driver_pool_paths.is_empty():
+		return
+
+	ai_driver_model_path = _driver_pool_paths[randi() % _driver_pool_paths.size()]
+	var d_scene: PackedScene = _driver_scene_cache.get(ai_driver_model_path) as PackedScene
+	if d_scene == null:
+		d_scene = load(ai_driver_model_path) as PackedScene
+		if d_scene == null:
+			return
+		_driver_scene_cache[ai_driver_model_path] = d_scene
+
+	ai_driver_visual = d_scene.instantiate() as Node3D
+	ai_driver_visual.position = get_driver_seat_offset()
+	ai_driver_visual.rotation = Vector3.ZERO
+	vroot.add_child(ai_driver_visual)
+
+	var anim := ai_driver_visual.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if anim != null:
+		anim.stop()
+	var skel := ai_driver_visual.find_child("Skeleton3D", true, false) as Skeleton3D
+	apply_car_driver_pose(skel, true)
+
+
+func _clear_ai_driver_visual() -> void:
+	if ai_driver_visual != null and is_instance_valid(ai_driver_visual):
+		ai_driver_visual.queue_free()
+	ai_driver_visual = null
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -814,13 +920,19 @@ func enter_vehicle(new_driver: Node3D) -> void:
 	if ai_active:
 		ai_active = false
 		remove_from_group("traffic_vehicles")
-		# El conductor NPC sale corriendo al ser robado su vehiculo.
+		var saved_driver_model := ai_driver_model_path
+		_clear_ai_driver_visual()
+		# El mismo conductor NPC que iba sentado al volante sale corriendo al ser robado su vehiculo.
 		var victim := PEDESTRIAN_SCENE.instantiate()
+		if saved_driver_model != "":
+			victim.model_override = saved_driver_model
 		get_tree().current_scene.add_child(victim)
 		victim.global_position = _get_safe_exit_position() + Vector3(0.0, 0.15, 0.0)
 		victim.alert_danger(global_position)
 		if ws != null and not (ws.wanted_level > 0 and ws.is_evading):
 			ws.report_crime(1, true)
+	else:
+		_clear_ai_driver_visual()
 
 	if ws != null and ws.has_method("on_vehicle_entered"):
 		ws.on_vehicle_entered(self)
@@ -942,7 +1054,11 @@ func take_damage(amount: float) -> void:
 		if ai_active:
 			ai_active = false
 			remove_from_group("traffic_vehicles")
+			var saved_driver_model := ai_driver_model_path
+			_clear_ai_driver_visual()
 			var victim := PEDESTRIAN_SCENE.instantiate()
+			if saved_driver_model != "":
+				victim.model_override = saved_driver_model
 			get_tree().current_scene.add_child(victim)
 			victim.global_position = _get_safe_exit_position() + Vector3(0.0, 0.15, 0.0)
 			victim.alert_danger(global_position)
@@ -955,6 +1071,7 @@ func _explode() -> void:
 	is_disabled = true
 	ai_active = false
 	remove_from_group("traffic_vehicles")
+	_clear_ai_driver_visual()
 	engine_force = 0.0
 	brake = parking_brake * 2.5
 	SoundFX.play_explosion(global_position)

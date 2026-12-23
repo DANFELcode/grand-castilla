@@ -184,54 +184,60 @@ func _ready() -> void:
 	skip_label.add_theme_font_size_override("font_size", 15)
 	ui_layer.add_child(skip_label)
 
-	# Notificacion flotante de aplicacion de domicilios en el celular de Stiven.
+	# Notificacion sobria estilo HUD/celular GTA (sin bordes neon ni estilo generico).
 	app_card = PanelContainer.new()
-	app_card.anchor_left = 1.0
-	app_card.anchor_right = 1.0
+	app_card.anchor_left = 0.0
+	app_card.anchor_right = 0.0
 	app_card.anchor_top = 0.0
 	app_card.anchor_bottom = 0.0
-	app_card.offset_left = -356.0
-	app_card.offset_right = -24.0
-	app_card.offset_top = 84.0
-	app_card.offset_bottom = 170.0
+	app_card.offset_left = 26.0
+	app_card.offset_right = 316.0
+	app_card.offset_top = 86.0
+	app_card.offset_bottom = 166.0
 	app_card.visible = false
 	var card_sb := StyleBoxFlat.new()
-	card_sb.bg_color = Color(0.07, 0.09, 0.12, 0.94)
-	card_sb.border_width_left = 5
-	card_sb.border_width_top = 1
-	card_sb.border_width_right = 1
-	card_sb.border_width_bottom = 1
-	card_sb.border_color = Color(0.18, 0.86, 0.46, 0.95)
-	card_sb.corner_radius_top_left = 10
-	card_sb.corner_radius_top_right = 10
-	card_sb.corner_radius_bottom_left = 10
-	card_sb.corner_radius_bottom_right = 10
-	card_sb.content_margin_left = 16.0
+	card_sb.bg_color = Color(0.03, 0.03, 0.04, 0.84)
+	card_sb.border_width_top = 2
+	card_sb.border_width_left = 0
+	card_sb.border_width_right = 0
+	card_sb.border_width_bottom = 0
+	card_sb.border_color = Color(0.88, 0.86, 0.80, 0.88)
+	card_sb.content_margin_left = 14.0
 	card_sb.content_margin_right = 14.0
-	card_sb.content_margin_top = 11.0
-	card_sb.content_margin_bottom = 11.0
-	card_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
-	card_sb.shadow_size = 8
+	card_sb.content_margin_top = 10.0
+	card_sb.content_margin_bottom = 10.0
 	app_card.add_theme_stylebox_override("panel", card_sb)
 
 	var card_vb := VBoxContainer.new()
-	card_vb.add_theme_constant_override("separation", 4)
+	card_vb.add_theme_constant_override("separation", 3)
 	app_card.add_child(card_vb)
 
+	var hdr_hb := HBoxContainer.new()
+	card_vb.add_child(hdr_hb)
+
 	app_title_label = Label.new()
-	app_title_label.text = "DomiRápido  ·  ¡Nuevo pedido disponible!"
+	app_title_label.text = "APP DE DOMICILIOS"
+	app_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if f_clean != null:
 		app_title_label.add_theme_font_override("font", f_clean)
-	app_title_label.add_theme_font_size_override("font_size", 16)
-	app_title_label.add_theme_color_override("font_color", Color(0.24, 0.94, 0.54))
-	card_vb.add_child(app_title_label)
+	app_title_label.add_theme_font_size_override("font_size", 12)
+	app_title_label.add_theme_color_override("font_color", Color(0.68, 0.68, 0.66))
+	hdr_hb.add_child(app_title_label)
+
+	var time_lbl := Label.new()
+	time_lbl.text = "ahora"
+	if f_clean != null:
+		time_lbl.add_theme_font_override("font", f_clean)
+	time_lbl.add_theme_font_size_override("font_size", 12)
+	time_lbl.add_theme_color_override("font_color", Color(0.52, 0.52, 0.52))
+	hdr_hb.add_child(time_lbl)
 
 	app_body_label = Label.new()
-	app_body_label.text = "Barrio Castilla · Ruta doble (2 entregas)\nPago garantizado: $30.000"
+	app_body_label.text = "Nuevo pedido en Castilla\n2 entregas  |  $30.000"
 	if f_clean != null:
 		app_body_label.add_theme_font_override("font", f_clean)
-	app_body_label.add_theme_font_size_override("font_size", 14)
-	app_body_label.add_theme_color_override("font_color", Color(0.90, 0.92, 0.95))
+	app_body_label.add_theme_font_size_override("font_size", 15)
+	app_body_label.add_theme_color_override("font_color", Color(0.95, 0.95, 0.93))
 	card_vb.add_child(app_body_label)
 	ui_layer.add_child(app_card)
 
@@ -573,6 +579,11 @@ func _on_enter_shot(s: Dictionary) -> void:
 	if voice_player != null and voice_player.playing:
 		voice_player.stop()
 
+	if s.has("on_enter"):
+		var cb: Callable = s["on_enter"]
+		if cb.is_valid():
+			cb.call()
+
 	var voice_path: String = String(s.get("voice", ""))
 	if voice_path != "":
 		var stream := _load_voice_stream(voice_path)
@@ -600,13 +611,10 @@ func _trigger_app_notification() -> void:
 		return
 	app_card.visible = true
 	app_card.modulate.a = 0.0
-	app_card.offset_left = -316.0
-	app_card.offset_right = 16.0
+	app_card.offset_left = 26.0
+	app_card.offset_right = 316.0
 	var tw := create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(app_card, "modulate:a", 1.0, 0.24)
-	tw.tween_property(app_card, "offset_left", -356.0, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(app_card, "offset_right", -24.0, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(app_card, "modulate:a", 1.0, 0.22)
 
 
 func _load_voice_stream(path: String) -> AudioStream:

@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 const MINIMAP_SCRIPT := preload("res://scripts/minimap.gd")
+const FONT_BAHNS := "res://assets/fonts/bahnschrift.ttf"
 
 @onready var health_bar: ProgressBar = $HealthBar
 @onready var ammo_label: Label = $AmmoLabel
@@ -21,6 +22,10 @@ var banner_title_label: Label = null
 var banner_sub_label: Label = null
 var sms_panel: PanelContainer = null
 var sms_label: Label = null
+var help_panel: PanelContainer = null
+var help_label: Label = null
+var timer_panel: PanelContainer = null
+var timer_label: Label = null
 
 
 func _ready() -> void:
@@ -175,6 +180,67 @@ func _setup_minimap_and_money() -> void:
 	sms_panel.add_child(sms_label)
 	add_child(sms_panel)
 
+	var f_clean: Font = load(FONT_BAHNS) if ResourceLoader.exists(FONT_BAHNS) else null
+
+	# Cuadro de ayuda de controles estilo GTA San Andreas / GTA V (arriba a la izquierda, sobrio y mate).
+	help_panel = PanelContainer.new()
+	help_panel.offset_left = 23.0
+	help_panel.offset_top = 54.0
+	help_panel.offset_right = 368.0
+	help_panel.offset_bottom = 132.0
+	var help_sb := StyleBoxFlat.new()
+	help_sb.bg_color = Color(0.02, 0.02, 0.03, 0.85)
+	help_sb.border_width_left = 1
+	help_sb.border_width_top = 1
+	help_sb.border_width_right = 1
+	help_sb.border_width_bottom = 1
+	help_sb.border_color = Color(0.32, 0.32, 0.34, 0.65)
+	help_sb.content_margin_left = 13.0
+	help_sb.content_margin_right = 13.0
+	help_sb.content_margin_top = 10.0
+	help_sb.content_margin_bottom = 10.0
+	help_panel.add_theme_stylebox_override("panel", help_sb)
+	help_panel.visible = false
+
+	help_label = Label.new()
+	help_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if f_clean != null:
+		help_label.add_theme_font_override("font", f_clean)
+	help_label.add_theme_color_override("font_color", Color(0.95, 0.95, 0.93))
+	help_label.add_theme_font_size_override("font_size", 15)
+	help_panel.add_child(help_label)
+	add_child(help_panel)
+
+	# Cronometro contra el reloj de mision (abajo a la derecha encima del velocimetro, estilo GTA).
+	timer_panel = PanelContainer.new()
+	timer_panel.anchor_left = 1.0
+	timer_panel.anchor_right = 1.0
+	timer_panel.anchor_top = 1.0
+	timer_panel.anchor_bottom = 1.0
+	timer_panel.offset_left = -215.0
+	timer_panel.offset_right = -24.0
+	timer_panel.offset_top = -104.0
+	timer_panel.offset_bottom = -64.0
+	var timer_sb := StyleBoxFlat.new()
+	timer_sb.bg_color = Color(0.02, 0.02, 0.03, 0.84)
+	timer_sb.border_width_top = 2
+	timer_sb.border_color = Color(0.96, 0.80, 0.18, 0.9)
+	timer_sb.content_margin_left = 12.0
+	timer_sb.content_margin_right = 12.0
+	timer_sb.content_margin_top = 6.0
+	timer_sb.content_margin_bottom = 6.0
+	timer_panel.add_theme_stylebox_override("panel", timer_sb)
+	timer_panel.visible = false
+
+	timer_label = Label.new()
+	timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if f_clean != null:
+		timer_label.add_theme_font_override("font", f_clean)
+	timer_label.add_theme_font_size_override("font_size", 19)
+	timer_label.add_theme_color_override("font_color", Color(0.96, 0.96, 0.94))
+	timer_panel.add_child(timer_label)
+	add_child(timer_panel)
+
 
 func _format_cop(amount: int) -> String:
 	var s := str(absi(amount))
@@ -203,6 +269,12 @@ func _process(_delta: float) -> void:
 		subtitle_label.visible = sub_txt != ""
 		subtitle_label.text = sub_txt
 		var prm_txt: String = story_manager.nearby_contact_prompt
+		var has_help: bool = story_manager.help_text != ""
+		help_panel.visible = has_help
+		if has_help:
+			help_label.text = story_manager.help_text
+		prompt_label.offset_top = 148.0 if has_help else 64.0
+		prompt_label.offset_bottom = 188.0 if has_help else 104.0
 		prompt_label.visible = prm_txt != ""
 		prompt_label.text = prm_txt
 		var obj_txt: String = story_manager.objective_text
@@ -212,8 +284,20 @@ func _process(_delta: float) -> void:
 		banner_title_label.visible = has_banner
 		banner_sub_label.visible = has_banner and story_manager.banner_subtitle != ""
 		if has_banner:
+			var is_fail: bool = bool(story_manager.get("banner_is_fail"))
+			banner_title_label.add_theme_color_override("font_color", Color(0.90, 0.18, 0.18) if is_fail else Color(1.0, 0.84, 0.24))
 			banner_title_label.text = story_manager.banner_title
 			banner_sub_label.text = story_manager.banner_subtitle
+		var m_time: float = float(story_manager.get("mission_time_left"))
+		var show_timer: bool = m_time > 0.0
+		timer_panel.visible = show_timer
+		if show_timer:
+			var secs := maxi(0, ceili(m_time))
+			var mm := secs / 60
+			var ss := secs % 60
+			timer_label.text = "TIEMPO   %02d:%02d" % [mm, ss]
+			var low_time := m_time <= 15.0
+			timer_label.add_theme_color_override("font_color", Color(0.98, 0.26, 0.24) if low_time else Color(0.96, 0.96, 0.94))
 		var has_sms: bool = story_manager.sms_text != ""
 		sms_panel.visible = has_sms
 		if has_sms:

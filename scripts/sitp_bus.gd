@@ -128,11 +128,17 @@ func ambush_evacuate() -> void:
 	ai_active = false
 	engine_force = 0.0
 	brake = parking_brake * 2.0
+	var saved_driver_model := ai_driver_model_path
+	_clear_ai_driver_visual()
 	# El conductor y 3 pasajeros bajan asustados del SITP durante la emboscada policial.
 	var root := get_tree().current_scene
 	if root != null:
+		var first := true
 		for z_off in [2.4, 1.0, -0.5, -1.8]:
 			var npc := PEDESTRIAN_SCENE.instantiate()
+			if first and saved_driver_model != "":
+				npc.model_override = saved_driver_model
+			first = false
 			root.add_child(npc)
 			npc.global_position = to_global(Vector3(2.2, 0.3, z_off))
 			npc.alert_danger(global_position)

@@ -16,3 +16,4 @@ assets/textures/clinica_raw/
 assets/textures/casa_stiven_raw/
 tools/__pycache__/
 LORE_PRIVADO.md
+.env

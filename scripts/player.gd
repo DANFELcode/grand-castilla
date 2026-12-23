@@ -39,10 +39,11 @@ const STIVEN_MODEL_PATH := "res://assets/characters/stiven.glb"
 @onready var crosshair: ColorRect = $AimUI/Crosshair
 
 var health := 100.0
-var money: int = 50000
+var money: int = 12000
 var weapons: Array[Dictionary] = [
 	{
 		"name": "PUNOS",
+		"unlocked": true,
 		"is_melee": true,
 		"damage": 14.0,
 		"fire_rate": 0.65,
@@ -61,6 +62,7 @@ var weapons: Array[Dictionary] = [
 	},
 	{
 		"name": "PISTOLA",
+		"unlocked": false,
 		"is_melee": false,
 		"damage": 38.0,
 		"fire_rate": 0.22,
@@ -79,6 +81,7 @@ var weapons: Array[Dictionary] = [
 	},
 	{
 		"name": "SMG",
+		"unlocked": false,
 		"damage": 19.0,
 		"fire_rate": 0.095,
 		"mag_size": 30,
@@ -96,6 +99,7 @@ var weapons: Array[Dictionary] = [
 	},
 	{
 		"name": "ESCOPETA",
+		"unlocked": false,
 		"damage": 18.0,
 		"fire_rate": 0.78,
 		"mag_size": 6,
@@ -325,8 +329,22 @@ func _update_combat_timers(delta: float) -> void:
 			is_reloading = false
 
 
+func unlock_weapon(idx: int, equip_now := true) -> void:
+	if idx < 0 or idx >= weapons.size():
+		return
+	weapons[idx]["unlocked"] = true
+	if equip_now:
+		_equip_weapon(idx)
+	if idx >= 1:
+		var sm := get_tree().get_first_node_in_group("story_manager")
+		if sm != null and sm.has_method("show_help"):
+			sm.show_help("firearms", "Mantén clic derecho para apuntar, clic izquierdo para disparar y [R] para recargar. Cambia de arma con [1]-[4] o la rueda del mouse.", 8.0)
+
+
 func _equip_weapon(idx: int) -> void:
 	if idx < 0 or idx >= weapons.size():
+		return
+	if not bool(weapons[idx].get("unlocked", true)):
 		return
 	if in_vehicle and not bool(weapons[idx]["drive_by"]):
 		return
@@ -363,6 +381,8 @@ func _cycle_weapon(step: int) -> void:
 	var n := weapons.size()
 	for i in range(1, n + 1):
 		var next_idx := posmod(current_weapon_idx + step * i, n)
+		if not bool(weapons[next_idx].get("unlocked", true)):
+			continue
 		if not in_vehicle or bool(weapons[next_idx]["drive_by"]):
 			_equip_weapon(next_idx)
 			return
@@ -561,18 +581,32 @@ func on_enter_vehicle() -> void:
 	arma.visible = false
 	crosshair.visible = false
 	collision_shape.set_deferred("disabled", true)
-	if not bool(weapons[current_weapon_idx]["drive_by"]):
+	if not bool(weapons[current_weapon_idx]["drive_by"]) and bool(weapons[1].get("unlocked", false)):
 		_equip_weapon(1)
-	if current_vehicle != null and current_vehicle.mass <= 500.0 and stiven_model != null:
-		var moto_vis: Node3D = current_vehicle.get_node_or_null("Visual")
-		if moto_vis != null:
-			visual.visible = false
-			stiven_model.get_parent().remove_child(stiven_model)
-			moto_vis.add_child(stiven_model)
-			stiven_model.position = Vector3(0.0, 0.24, -0.26)
-			stiven_model.rotation_degrees = Vector3(12.0, 0.0, 0.0)
-			_set_moto_rider_pose(true)
-			return
+	if current_vehicle != null and stiven_model != null:
+		if current_vehicle.mass <= 500.0:
+			var moto_vis: Node3D = current_vehicle.get_node_or_null("Visual")
+			if moto_vis != null:
+				visual.visible = false
+				stiven_model.get_parent().remove_child(stiven_model)
+				moto_vis.add_child(stiven_model)
+				stiven_model.position = Vector3(0.0, 0.24, -0.26)
+				stiven_model.rotation_degrees = Vector3(12.0, 0.0, 0.0)
+				_set_moto_rider_pose(true)
+				return
+		elif current_vehicle.passenger != self and current_vehicle.has_method("has_driver_seat_view") and current_vehicle.has_driver_seat_view():
+			var car_vis: Node3D = current_vehicle.get_node_or_null("visual")
+			if car_vis != null:
+				visual.visible = false
+				stiven_model.get_parent().remove_child(stiven_model)
+				car_vis.add_child(stiven_model)
+				stiven_model.position = current_vehicle.get_driver_seat_offset()
+				stiven_model.rotation = Vector3.ZERO
+				if stiven_anim != null:
+					stiven_anim.stop()
+				var skel := stiven_model.find_child("Skeleton3D", true, false) as Skeleton3D
+				current_vehicle.apply_car_driver_pose(skel, true)
+				return
 	visual.visible = false
 
 

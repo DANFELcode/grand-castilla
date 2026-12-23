@@ -10,6 +10,11 @@ const HOME_POS := Vector2(-56.70, -151.83)
 var player: Node3D = null
 var wanted_system = null
 var road_segments: Array = []
+var graph_nodes: Array[Vector2] = []
+var graph_neighbors: Array = []
+var gps_points: Array[Vector2] = []
+var gps_color := Color(0.98, 0.80, 0.14, 0.95)
+var gps_timer := 0.0
 
 
 func _ready() -> void:
@@ -27,6 +32,12 @@ func _load_roads() -> void:
 		return
 	var nodes: Array = parsed.get("nodes", [])
 	var neighbors: Array = parsed.get("neighbors", [])
+	graph_nodes.clear()
+	for p in nodes:
+		var arr: Array = p
+		graph_nodes.append(Vector2(float(arr[0]), float(arr[1])))
+	graph_neighbors = neighbors
+
 	var map_segs: Array = parsed.get("minimap_segments", [])
 	if not map_segs.is_empty():
 		for s in map_segs:
@@ -47,8 +58,99 @@ func _load_roads() -> void:
 			road_segments.append([a, Vector2(float(p1[0]), float(p1[1]))])
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	gps_timer -= delta
+	if gps_timer <= 0.0:
+		gps_timer = 0.38
+		_update_gps_route()
 	queue_redraw()
+
+
+func _nearest_graph_node(pt: Vector2) -> int:
+	var best_idx := -1
+	var best_d2 := 1e18
+	for i in range(graph_nodes.size()):
+		var d2 := graph_nodes[i].distance_squared_to(pt)
+		if d2 < best_d2:
+			best_d2 = d2
+			best_idx = i
+	return best_idx
+
+
+func _update_gps_route() -> void:
+	gps_points.clear()
+	if player == null or graph_nodes.is_empty():
+		return
+	var target_node3d: Node3D = null
+	for m in get_tree().get_nodes_in_group("mission_blips"):
+		if m is Node3D and (m as Node3D).visible:
+			target_node3d = m as Node3D
+			break
+	if target_node3d == null:
+		return
+
+	gps_color = target_node3d.get_meta("blip_color", Color(0.98, 0.80, 0.14))
+	var origin_xz := Vector2(player.global_position.x, player.global_position.z)
+	if player.get("in_vehicle") and player.get("current_vehicle") != null:
+		var cv := player.current_vehicle as Node3D
+		origin_xz = Vector2(cv.global_position.x, cv.global_position.z)
+	var dest_xz := Vector2(target_node3d.global_position.x, target_node3d.global_position.z)
+
+	if origin_xz.distance_to(dest_xz) < 18.0:
+		gps_points.append(origin_xz)
+		gps_points.append(dest_xz)
+		return
+
+	var start_idx := _nearest_graph_node(origin_xz)
+	var goal_idx := _nearest_graph_node(dest_xz)
+	if start_idx < 0 or goal_idx < 0:
+		return
+
+	# Dijkstra sobre el grafo vial real para trazar la ruta GPS por las calles como en GTA V.
+	var n := graph_nodes.size()
+	var dist := PackedFloat32Array()
+	var prev := PackedInt32Array()
+	var visited := PackedByteArray()
+	dist.resize(n)
+	prev.resize(n)
+	visited.resize(n)
+	for i in range(n):
+		dist[i] = 1e18
+		prev[i] = -1
+		visited[i] = 0
+	dist[start_idx] = 0.0
+
+	for _step in range(n):
+		var u := -1
+		var best_d := 1e18
+		for i in range(n):
+			if visited[i] == 0 and dist[i] < best_d:
+				best_d = dist[i]
+				u = i
+		if u < 0 or u == goal_idx:
+			break
+		visited[u] = 1
+		var nbs: Array = graph_neighbors[u]
+		for nb in nbs:
+			var v: int = int(nb)
+			if visited[v] != 0:
+				continue
+			var w := graph_nodes[u].distance_to(graph_nodes[v])
+			if best_d + w < dist[v]:
+				dist[v] = best_d + w
+				prev[v] = u
+
+	var chain: Array[Vector2] = []
+	var cur := goal_idx
+	if prev[cur] >= 0 or cur == start_idx:
+		while cur >= 0:
+			chain.push_front(graph_nodes[cur])
+			cur = prev[cur]
+
+	gps_points.append(origin_xz)
+	for pt in chain:
+		gps_points.append(pt)
+	gps_points.append(dest_xz)
 
 
 func _world_to_radar(world_xz: Vector2, origin_xz: Vector2, cam_yaw: float, center: Vector2, scale_px: float) -> Vector2:
@@ -89,6 +191,14 @@ func _draw() -> void:
 		var pa := _world_to_radar(a, origin_xz, cam_yaw, center, scale_px)
 		var pb := _world_to_radar(b, origin_xz, cam_yaw, center, scale_px)
 		draw_line(pa, pb, road_col, 3.2, true)
+
+	# Ruta GPS activa trazada sobre las calles (estilo GTA V).
+	if gps_points.size() >= 2:
+		var radar_pts := PackedVector2Array()
+		for wp in gps_points:
+			radar_pts.append(_world_to_radar(wp, origin_xz, cam_yaw, center, scale_px))
+		draw_polyline(radar_pts, Color(0.04, 0.04, 0.05, 0.88), 5.6, true)
+		draw_polyline(radar_pts, Color(gps_color.r, gps_color.g, gps_color.b, 0.95), 3.4, true)
 
 	# Marcador del CAI Castilla (verde) y Clinica Michel Beltran IPS (cruz roja).
 	var cai_pt := _world_to_radar(CAI_POS, origin_xz, cam_yaw, center, scale_px)

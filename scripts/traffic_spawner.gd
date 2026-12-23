@@ -140,10 +140,10 @@ func _try_spawn_car(anchor_pos: Vector3) -> void:
 		if dist < min_spawn_dist or dist > max_spawn_dist:
 			continue
 
-		# Evita spawnear trafico encima del tramo residencial de Calle 8F mientras corre la cinematica de apertura.
+		# Evita spawnear trafico en toda la Calle 8F y accesos cercanos mientras corre la cinematica de apertura.
 		var sm := get_tree().get_first_node_in_group("story_manager")
 		if sm != null and sm.cutscene_player != null and sm.cutscene_player.is_playing:
-			if spawn_pos.x < -30.0 and spawn_pos.z < -130.0:
+			if spawn_pos.x < 35.0 and spawn_pos.z < -80.0:
 				continue
 
 		if not _is_spawn_corridor_clear(spawn_pos, dir, want_bus):
